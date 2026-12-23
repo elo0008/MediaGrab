@@ -1,0 +1,107 @@
+{
+  "manifest_version": 3,
+  "name": "MediaGrab",
+  "version": "1.0.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw3VSfqbkNrH/sFtaFlxwI38kKdaMLONsc7fOZoFBZycO0MT1ECqszG4Bm1iM9LzLonxazB7NIFO5hbRy1opjKdgEmOEhBnv/Aqzf1p1Repb3v3GILCYtPqz1iQ3mVBCktyNw6GIEn+R9N1K+1psbcuOOP0xHDQQ/nDdOu+i8YF2bMB22hmwhxsfkSSfHojBux41GCzbbfcdxC6nVR93U3mBA3VdVRrNlqIKYZust5OGERzaEIw3AQPOBeC33V9BgumHYeKoHH+FY+De6X01KxynVEosLnNap9TQ42A2tOor85GXUF4BZGwAnl64ebaycEfW3GRzLKSPhxxHvguFzSQIDAQAB",
+  "permissions": [
+    "nativeMessaging",
+    "clipboardWrite",
+    "clipboardRead",
+    "storage",
+    "downloads",
+    "scripting"
+  ],
+  "host_permissions": [
+    "https://*.cdninstagram.com/*",
+    "https://*.fbcdn.net/*",
+    "https://i.ytimg.com/*",
+    "https://i.redd.it/*",
+    "https://preview.redd.it/*",
+    "https://cf.preview.redd.it/*",
+    "https://pbs.twimg.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.instagram.com/*",
+        "https://instagram.com/*"
+      ],
+      "js": [
+        "ui.js",
+        "shared.js",
+        "instagram.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://www.youtube.com/*",
+        "https://youtube.com/*",
+        "https://m.youtube.com/*"
+      ],
+      "js": [
+        "ui.js",
+        "shared.js",
+        "youtube.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://*.reddit.com/*"
+      ],
+      "js": [
+        "ui.js",
+        "shared.js",
+        "reddit.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://x.com/*"
+      ],
+      "js": [
+        "ui.js",
+        "shared.js",
+        "x.js"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "options_page": "settings.html",
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/mediagrab-16.png",
+      "32": "icons/mediagrab-32.png",
+      "48": "icons/mediagrab-48.png",
+      "128": "icons/mediagrab-128.png"
+    }
+  },
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "ui.css",
+        "InterVariable.woff2"
+      ],
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ]
+    }
+  ],
+  "optional_host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "icons": {
+    "16": "icons/mediagrab-16.png",
+    "32": "icons/mediagrab-32.png",
+    "48": "icons/mediagrab-48.png",
+    "128": "icons/mediagrab-128.png"
+  }
+}

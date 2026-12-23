@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Welcome to MediaGrab</title>
+<link rel="stylesheet" href="ui.css"><link rel="stylesheet" href="layout.css"><script src="ui.js" defer></script><script src="welcome.js" defer></script></head>
+<body class="page"><div class="card">
+<header><div class="brand"><span class="logo" data-icon="download"></span>MediaGrab</div><button id="skip" class="ghost">Skip for now</button></header>
+<main class="stack">
+<h1>Welcome to MediaGrab</h1>
+<section class="stack">
+<h2>1. Save an image or video</h2>
+<p>Over the media, <strong data-gesture></strong>. Choose Download or More formats. Images and YouTube thumbnails work in Chrome alone.</p>
+</section>
+<section class="stack" id="setup">
+<h2>2. Set up the optional Windows companion</h2>
+<p>The companion bundles yt-dlp and Deno to fetch videos, plus FFmpeg and FFprobe to check, merge and convert tracks. Images work in Chrome alone.</p>
+        <ol class="stack">
+          <li>Run <b>MediaGrabSetup.exe</b> for your Windows account. No admin rights or separate tools are needed.</li>
+          <li>SmartScreen may warn because this installer is unsigned. Only continue if you trust the source and verified the file.</li>
+          <li>Choose <b>Check companion</b> below.</li>
+          <li>To load the extension manually, extract the ZIP, open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and select the <b>extension</b> folder.</li>
+        </ol></section>
+<p id="result" role="status"></p><button class="primary full" id="check">Check companion</button>
+</main></div></body></html>

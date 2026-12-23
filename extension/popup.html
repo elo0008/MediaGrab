@@ -1,0 +1,442 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MediaGrab</title>
+  <link rel="stylesheet" href="ui.css">
+  <link rel="stylesheet" href="layout.css">
+  <script src="config.js" defer></script>
+  <script src="ui.js" defer></script>
+  <script src="popup.js" defer></script>
+</head>
+<body class="popup">
+  <!-- Screen 11: Popup Home (Link Downloader) -->
+  <div id="view-home" class="w-full theme-transition overflow-hidden">
+    <!-- Header -->
+    <div class="px-4 py-3.5 flex items-center justify-between" style="border-bottom: 1px solid var(--border-subtle);">
+      <div class="flex items-center gap-2.5">
+        <span class="w-7 h-7 rounded-lg flex items-center justify-center shadow-sm" style="background-color: var(--accent);" data-icon="logo"></span>
+        <span class="text-sm font-bold tracking-tight" style="color: var(--text-primary);">MediaGrab</span>
+        <span id="home-ready-pill" class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold" style="background-color: var(--success-bg); border: 1px solid var(--success-border); color: var(--success-text);">
+          <span id="home-ready-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
+          <span id="home-ready-text">Ready</span>
+        </span>
+      </div>
+      <div class="flex items-center gap-2">
+      <button id="support" title="Support" aria-label="Support" class="btn-tactile p-1.5 rounded-lg" style="color:var(--text-secondary);background:var(--bg-surface-subtle);border:1px solid var(--border-subtle)" data-icon="heart"></button>
+      <button
+        id="open-settings"
+        type="button"
+        title="Settings"
+        aria-label="Open Settings"
+        class="btn-tactile p-1.5 rounded-lg"
+        style="color: var(--text-secondary); background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle);"
+        data-icon="slidersHorizontal"
+      ></button></div>
+    </div>
+
+    <!-- Body -->
+    <div class="p-4 space-y-4">
+      <!-- Download a video section -->
+      <div class="space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider" style="color: var(--text-primary);">Download a video</h3>
+          <span class="text-[10px] font-semibold px-2 py-0.5 rounded-md" style="background-color: var(--accent-soft); color: var(--accent-text);">4K / HD</span>
+        </div>
+
+        <!-- Elevated URL Input Group -->
+        <div
+          class="flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl theme-transition"
+          style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle);"
+        >
+          <span class="shrink-0" style="color: var(--text-muted);" data-icon="link"></span>
+          <input
+            id="url"
+            type="url"
+            placeholder="Paste a public media link"
+            aria-label="Paste a video link"
+            autocomplete="off"
+            class="w-full bg-transparent text-xs"
+            style="color: var(--text-primary);"
+          >
+          <button
+            id="paste-btn"
+            type="button"
+            class="btn-tactile shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold"
+            style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-primary);"
+          >Paste</button>
+        </div>
+
+
+        <!-- Quick Format Segmented Pill Row -->
+        <div id="quick-formats" class="grid grid-cols-3 gap-1 p-1 rounded-xl theme-transition" style="background-color: var(--pill-bg); border: 1px solid var(--border-subtle);">
+          <button type="button" data-quick-format="best" class="btn-tactile py-1.5 px-2 rounded-lg text-[11px] font-semibold truncate">MP4 &bull; Best</button>
+          <button type="button" data-quick-format="1080p" class="btn-tactile py-1.5 px-2 rounded-lg text-[11px] font-semibold truncate">1080p</button>
+          <button type="button" data-quick-format="mp3" class="btn-tactile py-1.5 px-2 rounded-lg text-[11px] font-semibold truncate">MP3 Audio</button>
+        </div>
+
+        <!-- Primary Download CTA -->
+        <button
+          id="download"
+          type="button"
+          class="btn-tactile w-full py-2.5 px-4 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm"
+          style="background-color: var(--accent);"
+        >
+          <span id="download-btn-icon" data-icon="download"></span>
+          <span id="download-btn-label">Download</span>
+        </button>
+      </div>
+
+      <!-- Status / Saved / Downloading Inset Card (hidden when idle with no status) -->
+      <div id="status-card" hidden class="p-3 rounded-xl theme-transition space-y-2.5" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle);">
+        <!-- Downloading state -->
+        <div id="status-downloading" hidden class="space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div id="status-dl-title" class="text-xs font-semibold truncate" style="color: var(--text-primary);">Downloading</div>
+              <div id="status-dl-meta" class="text-[11px] tabular-nums" style="color: var(--text-muted);">Starting...</div>
+            </div>
+            <button
+              id="cancel"
+              type="button"
+              class="btn-tactile shrink-0 px-2.5 py-1 rounded-lg text-[11px] font-semibold"
+              style="background-color: var(--danger-bg); color: var(--danger-text);"
+            >Cancel</button>
+          </div>
+          <div class="w-full h-1.5 rounded-full overflow-hidden" style="background-color: var(--bg-surface);">
+            <div id="status-dl-bar" class="h-full rounded-full progress-bar-fill" style="width: 0%; background-color: var(--accent);"></div>
+          </div>
+        </div>
+
+        <!-- Saved state -->
+        <div id="status-saved" hidden class="space-y-2.5">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background-color: var(--success-bg); color: var(--success-text);" data-icon="check"></div>
+            <div class="min-w-0 flex-1 overflow-hidden">
+              <div class="text-xs font-semibold" style="color: var(--text-primary);">Saved</div>
+              <div id="status-saved-file" class="text-[11px] truncate" style="color: var(--text-muted);"></div>
+            </div>
+          </div>
+          <button
+            id="show"
+            type="button"
+            class="btn-tactile w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"
+            style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-primary);"
+          >
+            <span data-icon="folder"></span>
+            <span>Show in folder</span>
+          </button>
+        </div>
+
+        <!-- Error / Message state -->
+        <div id="status-message" hidden class="flex items-center gap-2.5">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center shrink-0" style="background-color: var(--danger-bg); color: var(--danger-text);" data-icon="alert"></div>
+          <button id="dismiss-error" type="button" class="ghost shrink-0" aria-label="Dismiss error" data-icon="x" style="order:1"></button>
+          <div id="download-status" role="status" class="text-[11px] min-w-0 flex-1 overflow-wrap-anywhere" style="color: var(--danger-text);"></div>
+        </div>
+      </div>
+
+      <!-- Companion Missing Notice (when not detected) -->
+      <div id="locked" hidden class="p-3 rounded-xl space-y-2.5" style="background-color: var(--warning-bg); border: 1px solid var(--warning-border);">
+        <div class="flex items-center gap-2">
+          <span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+          <span class="text-xs font-semibold" style="color: var(--warning-text);">Companion not detected</span>
+        </div>
+        <p class="text-[11px] leading-relaxed" style="color: var(--text-secondary);">
+          Video and audio downloads need the Windows companion. Image tools still work.
+        </p>
+        <button
+          id="setup"
+          type="button"
+          class="btn-tactile w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5"
+          style="background-color: var(--btn-dark-bg); color: var(--btn-dark-text);"
+        >
+          <span data-icon="lock"></span>
+          <span>Setup instructions</span>
+        </button>
+      </div>
+
+      <!-- Shortcut Divider & Companion Utility Area -->
+      <div class="pt-1 space-y-3">
+        <div class="flex items-center gap-2.5 py-0.5">
+          <span class="flex-1 h-px" style="background-color: var(--border-subtle);"></span>
+          <span class="text-[11px] text-center shrink-0" style="color: var(--text-secondary);">
+            On media, hold
+            <kbd id="home-hotkey-kbd" class="mx-0.5 px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-strong); color: var(--text-primary);">`</kbd>
+            + right-click
+          </span>
+          <span class="flex-1 h-px" style="background-color: var(--border-subtle);"></span>
+        </div>
+
+        <button
+          id="check"
+          type="button"
+          class="btn-tactile w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium"
+          style="background-color: transparent; border: 1px solid var(--border-subtle); color: var(--text-secondary);"
+        >
+          <span class="flex items-center gap-2">
+            <span id="companion-dot" class="w-2 h-2 rounded-full" style="background-color: var(--text-muted);"></span>
+            <span id="companion-label" style="color: var(--text-primary);">Check companion</span>
+          </span>
+          <span id="companion-icon" style="color: var(--text-muted);" data-icon="refresh"></span>
+        </button>
+        <p id="status" role="status" class="text-[11px]" style="color: var(--text-secondary);" hidden></p>
+        <ul id="versions" class="text-[11px] space-y-0.5" style="color: var(--text-muted); list-style: none; padding: 0;" hidden></ul>
+      </div>
+    </div>
+
+    <!-- Footer -->
+    <div style="background-color: var(--bg-surface-subtle); border-top: 1px solid var(--border-subtle);">
+      <div class="flex items-center">
+        <button
+          id="history"
+          type="button"
+          class="btn-tactile flex-1 px-4 py-3 flex items-center justify-between text-xs font-semibold"
+          style="color: var(--text-primary);"
+        >
+          <span class="flex items-center gap-2">
+            <span style="color: var(--text-muted);" data-icon="clock"></span>
+            <span>Download history</span>
+          </span>
+          <span class="flex items-center gap-1.5">
+            <span id="history-count" class="px-2 py-0.5 rounded-full text-[10px] font-semibold tabular-nums" style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-secondary);">0</span>
+            <span data-icon="chevronRight"></span>
+          </span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <div id="view-support" hidden class="w-full theme-transition">
+    <header><div class="row"><button id="support-back" class="btn-tactile p-1.5 rounded-lg" aria-label="Back" data-icon="arrowLeft"></button><h2>Support</h2></div></header>
+    <div class="p-4 space-y-3">
+      <p id="support-note">Support link coming soon</p>
+      <button class="primary full" id="support-link" data-icon="heart" hidden>Buy me a coffee</button>
+    </div>
+  </div>
+
+  <!-- Screen 6: Settings (inside popup) -->
+  <div id="view-settings" hidden class="w-full theme-transition overflow-hidden">
+    <div class="px-4 py-3.5 flex items-center justify-between gap-2" style="border-bottom: 1px solid var(--border-subtle);">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="settings-back" type="button" aria-label="Back" class="btn-tactile p-1.5 rounded-lg shrink-0" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle); color: var(--text-primary);" data-icon="arrowLeft"></button>
+        <div class="min-w-0">
+          <h3 class="text-sm font-semibold truncate" style="color: var(--text-primary);">Extension Settings</h3>
+          <p class="text-[11px] truncate" style="color: var(--text-muted);">Preferences are saved automatically</p>
+        </div>
+      </div>
+      <span id="settings-sync-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full shrink-0" style="background-color: var(--success-bg); color: var(--success-text);">Synced</span>
+    </div>
+
+    <div class="p-4 space-y-4">
+      <!-- Appearance: Light / Dark Theme Segmented Control -->
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-semibold" style="color: var(--text-primary);">Appearance</div>
+          <div class="text-[11px]" style="color: var(--text-muted);">Choose light or dark interface</div>
+        </div>
+        <div class="inline-flex items-center p-1 rounded-xl theme-transition" style="background-color: var(--pill-bg); border: 1px solid var(--border-subtle);">
+          <button type="button" data-mode="light" class="btn-tactile inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold">
+            <span data-icon="sun"></span>
+            <span>Light</span>
+          </button>
+          <button type="button" data-mode="dark" class="btn-tactile inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold">
+            <span data-icon="moon"></span>
+            <span>Dark</span>
+          </button>
+        </div>
+      </div>
+
+      <div style="border-top: 1px solid var(--border-subtle);"></div>
+
+      <!-- Hotkey Recorder -->
+      <div class="flex items-center justify-between gap-3">
+        <div>
+          <div class="text-xs font-semibold" style="color: var(--text-primary);">Quick-grab Hotkey</div>
+          <div class="text-[11px]" style="color: var(--text-muted);">Click to record a custom shortcut</div>
+        </div>
+        <button
+          id="settings-hotkey-btn"
+          type="button"
+          class="btn-tactile px-3 py-1.5 rounded-lg text-xs font-mono font-semibold shrink-0"
+          style="border: 1px solid var(--border-subtle); background-color: var(--bg-surface-subtle); color: var(--text-primary);"
+        >`</button>
+      </div>
+      <p id="settings-hotkey-hint" class="text-[11px]" style="color: var(--text-muted);" hidden></p>
+
+      <!-- Download Folder -->
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold" style="color: var(--text-primary);">Download Folder</div>
+        <div class="flex items-center gap-2">
+          <div id="settings-folder-display" class="flex-1 flex items-center gap-2 px-3 py-2 rounded-xl text-xs truncate font-mono" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle); color: var(--text-secondary);">
+            <span class="shrink-0" style="color: var(--text-muted);" data-icon="folder"></span>
+            <span id="settings-folder-text" class="truncate">Downloads</span>
+          </div>
+          <button
+            id="settings-folder-change"
+            type="button"
+            class="btn-tactile px-3 py-2 rounded-xl text-xs font-semibold shrink-0"
+            style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-primary);"
+          >Change</button>
+        </div>
+        <div id="settings-folder-manual" hidden class="flex items-center gap-2 pt-1">
+          <input id="settings-folder-input" type="text" placeholder="Subfolder in Downloads (e.g. MediaGrab)" maxlength="100" class="themed-input flex-1 px-2.5 py-1.5 rounded-lg text-xs font-mono">
+          <button id="settings-folder-save" type="button" class="btn-tactile px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white" style="background-color: var(--accent);">Save</button>
+        </div>
+        <p id="image-folder-note" class="text-[11px]" style="color:var(--text-secondary)" hidden>Images still save to Chrome’s Downloads folder. The selected folder applies to video and audio.</p>
+        <p id="settings-folder-status" class="text-[11px]" style="color: var(--text-muted);" hidden></p>
+      </div>
+
+      <!-- Default Format / Quality -->
+      <div class="pt-3.5 space-y-3" style="border-top: 1px solid var(--border-subtle);">
+        <div class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted);">Default Choices</div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label for="settings-video-format" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Video Format</label>
+            <select id="settings-video-format" class="themed-select w-full px-2 py-1.5 rounded-lg text-xs font-medium">
+              <option value="MP4">MP4</option>
+              <option value="WebM">WebM</option>
+              <option value="MKV">MKV</option>
+            </select>
+          </div>
+          <div>
+            <label for="settings-resolution" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Resolution</label>
+            <select id="settings-resolution" class="themed-select w-full px-2 py-1.5 rounded-lg text-xs font-medium">
+              <option value="Best">Best</option>
+              <option value="4K">4K</option>
+              <option value="1080p">1080p</option>
+              <option value="720p">720p</option>
+            </select>
+          </div>
+          <div>
+            <label for="settings-image-format" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Image Format</label>
+            <select id="settings-image-format" class="themed-select w-full px-2 py-1.5 rounded-lg text-xs font-medium">
+              <option value="Original">Original</option>
+              <option value="PNG">PNG</option>
+              <option value="WebP">WebP</option>
+              <option value="JPG">JPG</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="flex items-center justify-between pt-1 gap-2">
+          <div><div class="text-xs font-semibold">Enable on all websites</div>
+          <div class="text-[11px]" id="site-note" role="status" style="color:var(--text-muted)">Public media only. Reload open tabs after enabling.</div></div>
+          <button type="button" id="all-sites" aria-label="Enable on all websites" role="switch" aria-checked="false"
+            class="w-10 h-5 rounded-full p-0.5 flex items-center shrink-0" style="background:var(--border-strong)">
+            <span class="block w-4 h-4 rounded-full bg-white shadow-sm"></span>
+          </button>
+        </div>
+        <a id="report-issue" hidden class="text-xs font-semibold" target="_blank" rel="noopener noreferrer" style="color:var(--accent-text)">Report a problem / request a site</a>
+        <p class="text-[11px]" style="color:var(--text-muted)">Currently unsupported: Pinterest and Facebook.</p>
+        <!-- Auto-open folder toggle switch -->
+        <div class="flex items-center justify-between pt-1">
+          <div>
+            <div class="text-xs font-semibold" style="color: var(--text-primary);">Auto-open folder</div>
+            <div class="text-[11px]" style="color: var(--text-muted);">Reveal file automatically when finished</div>
+          </div>
+          <button
+            id="settings-auto-open"
+            type="button"
+            role="switch"
+            aria-checked="false"
+            class="w-10 h-5 rounded-full p-0.5 flex items-center"
+            style="background-color: var(--border-strong); transition: background-color 0.2s;"
+          >
+            <span
+              id="settings-auto-open-knob"
+              class="block w-4 h-4 rounded-full bg-white shadow-sm"
+              style="transform: translateX(0px); transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);"
+            ></span>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div class="px-4 py-2.5 flex items-center justify-between text-[11px]" style="background-color: var(--bg-surface-subtle); border-top: 1px solid var(--border-subtle); color: var(--text-secondary);">
+      <span>Windows companion</span>
+      <button id="settings-open-welcome" type="button" class="btn-tactile font-semibold" style="color: var(--accent-text);">Setup instructions</button>
+    </div>
+  </div>
+
+  <!-- Screen 5: Download History (inside popup) -->
+  <div id="view-history" hidden class="w-full theme-transition overflow-hidden">
+    <div class="px-4 py-3.5 flex items-center justify-between gap-2" style="border-bottom: 1px solid var(--border-subtle);">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="back" type="button" aria-label="Back" class="btn-tactile p-1.5 rounded-lg shrink-0" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle); color: var(--text-primary);" data-icon="arrowLeft"></button>
+        <div class="min-w-0">
+          <h3 class="text-sm font-semibold truncate" style="color: var(--text-primary);">Download History</h3>
+          <p id="summary" class="text-[11px] truncate" style="color: var(--text-muted);">0 items</p>
+        </div>
+      </div>
+      <button id="clear" type="button" class="btn-tactile text-xs font-medium shrink-0" style="color: var(--text-muted);">Clear all</button>
+    </div>
+
+    <div id="history-empty" hidden class="py-12 px-6 text-center">
+      <div class="w-12 h-12 rounded-2xl flex items-center justify-center mx-auto mb-3" style="background-color: var(--bg-surface-subtle); color: var(--text-muted);" data-icon="download"></div>
+      <h4 class="text-sm font-semibold mb-1" style="color: var(--text-primary);">No downloads yet</h4>
+      <p class="text-xs max-w-[240px] mx-auto leading-relaxed" style="color: var(--text-muted);">
+        Hold <span id="history-hotkey-text">`</span> + right-click any image, video, or YouTube stream to save it here for quick access.
+      </p>
+    </div>
+
+    <div id="entries" class="max-h-80 overflow-y-auto"></div>
+    <p id="warning" role="status" class="px-4 py-2 text-[11px]" style="color: var(--danger-text);" hidden></p>
+  </div>
+
+  <!-- Screen 8: Welcome Screen (inside popup) -->
+  <div id="view-welcome" hidden class="w-full theme-transition overflow-hidden">
+    <div class="p-3.5 space-y-2.5">
+      <!-- Header -->
+      <div class="flex items-center gap-2.5">
+        <button id="welcome-back" type="button" aria-label="Back" class="btn-tactile p-1.5 rounded-lg shrink-0" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle); color: var(--text-primary);" data-icon="arrowLeft"></button>
+        <div class="w-8 h-8 rounded-xl flex items-center justify-center shadow-sm shrink-0" style="background-color: var(--accent);" data-icon="logo"></div>
+        <div class="min-w-0">
+          <h2 class="text-sm font-bold" style="color: var(--text-primary);">Welcome to MediaGrab</h2>
+          <p class="text-[11px]" style="color: var(--text-muted);">Save images, videos, and streams in one click.</p>
+        </div>
+      </div>
+
+      <!-- Step 1: How gesture works -->
+      <div class="p-3 rounded-xl space-y-2" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle);">
+        <div class="text-xs font-semibold" style="color: var(--text-primary);">1. <span data-gesture>Hold ` + right-click</span> on any media</div>
+        <div class="flex items-center justify-center gap-3 py-0.5">
+          <div class="w-24 h-12 rounded-lg flex items-center justify-center relative" style="background-color: var(--accent-soft); border: 1px solid var(--border-strong);">
+            <span style="color: var(--accent-text);" data-icon="video"></span>
+            <span id="welcome-hotkey" class="absolute -bottom-2 -right-2 h-5 rounded-full text-[10px] font-bold flex items-center justify-center shadow" style="min-width:20px;padding:0 5px;white-space:nowrap;background-color:var(--btn-dark-bg);color:var(--btn-dark-text)"></span>
+          </div>
+          <span style="color: var(--text-muted);" data-icon="arrowRight"></span>
+          <div class="w-36 rounded-lg shadow-sm p-1.5 space-y-0.5" style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle);">
+            <div class="px-2 py-0.5 rounded text-[10px] font-semibold" style="background-color: var(--accent-soft); color: var(--accent-text);">Download video</div>
+            <div class="px-2 py-0.5 text-[10px]" style="color: var(--text-muted);">More formats...</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Step 2: Windows companion setup instructions -->
+      <div class="p-3 rounded-xl space-y-1.5" style="background-color: var(--accent-soft); border: 1px solid var(--border-subtle);">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-semibold" style="color: var(--text-primary);">2. Set up the Windows companion</span>
+          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" style="background-color: var(--bg-surface); color: var(--accent-text);">Optional</span>
+        </div>
+        <p class="text-[11px] leading-relaxed" style="color: var(--text-secondary);">
+          The companion bundles yt-dlp and Deno to fetch videos, plus FFmpeg and FFprobe to check, merge and convert tracks. Images work in Chrome alone.</p>
+        <ol class="setup-steps">
+          <li>Run <b>MediaGrabSetup.exe</b> for your Windows account. No admin rights or separate tools are needed.</li>
+          <li>SmartScreen may warn because this installer is unsigned. Only continue if you trust the source and verified the file.</li>
+          <li>Choose <b>Check companion</b> below.</li>
+          <li>To load the extension manually, extract the ZIP, open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and select the <b>extension</b> folder.</li>
+        </ol>
+      </div>
+
+      <p id="welcome-result" role="status" class="text-[11px]" style="color: var(--text-secondary);" hidden></p>
+    </div>
+
+    <!-- Actions -->
+    <div class="px-4 py-2.5 flex items-center justify-between gap-2" style="background-color: var(--bg-surface-subtle); border-top: 1px solid var(--border-subtle);">
+      <button id="welcome-skip" type="button" class="btn-tactile px-3 py-1.5 rounded-xl text-xs font-semibold" style="color: var(--text-secondary);">Skip for now</button>
+      <button id="welcome-check" type="button" class="btn-tactile px-3.5 py-1.5 rounded-xl text-white text-xs font-semibold shadow-sm" style="background-color: var(--accent);">Check companion</button>
+    </div>
+  </div>
+</body>
+</html>

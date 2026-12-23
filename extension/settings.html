@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>MediaGrab settings</title>
+<link rel="stylesheet" href="ui.css"><script src="ui.js" defer></script><script src="settings.js" defer></script></head>
+<body class="page"><div class="card">
+<header><div class="brand"><span class="logo" data-icon="download"></span>MediaGrab</div><span class="muted">Settings</span></header>
+<form class="stack">
+<section class="stack"><h2>Appearance</h2>
+<div class="pills"><button type="button" data-mode="system">System</button><button type="button" data-mode="light">Light</button><button type="button" data-mode="dark">Dark</button></div></section>
+<section class="stack"><label for="key">Gesture key</label>
+<div class="row"><input id="key" readonly aria-describedby="help"><button id="reset" type="button">Use backquote</button></div>
+<p>To open the menu, <b data-gesture></b>.</p><p id="help">Click the field and press a letter, digit or punctuation key.</p></section>
+<section class="stack"><label for="folder">Download folder</label><div class="row"><span class="muted">Downloads /</span><input id="folder" placeholder="Media/Videos" maxlength="100"></div>
+<p>Leave blank to use Downloads. Images use Chrome’s default download location.</p></section>
+<div class="row between"><p role="status"></p><button id="save" class="primary" disabled>Save settings</button></div>
+</form><footer>Windows companion <button id="setup" class="ghost">Setup instructions</button></footer></div></body></html>

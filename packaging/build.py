@@ -1,0 +1,104 @@
+"""Run with 64-bit CPython 3.14.3 on Windows."""
+import ast
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import zipfile
+
+HERE = Path(__file__).resolve().parent
+os.chdir(HERE)
+CACHE = HERE / ".build"
+PY = CACHE / "Scripts/python.exe"
+APP = CACHE / "dist/MediaGrab"
+ISCC = Path(os.environ["LOCALAPPDATA"]) / "Programs/Inno Setup 6/ISCC.exe"
+
+
+def run(*args):
+    subprocess.run(args, check=True, stdin=subprocess.DEVNULL, timeout=1200)
+
+
+def fetch():
+    for name, (url, expected) in json.loads(Path("tools.json").read_text()).items():
+        target = CACHE / name
+        if not target.exists():
+            temp = target.with_suffix(".download")
+            run("curl.exe", "--proto", "=https", "--proto-redir", "=https",
+                "-fsSL", "--retry", "2", url, "-o", temp)
+            temp.replace(target)
+        with target.open("rb") as f:
+            if hashlib.file_digest(f, "sha256").hexdigest() != expected:
+                raise RuntimeError("Checksum mismatch. Remove cached " + name + " and retry.")
+
+
+def freeze():
+    # Include stdlib dependencies of the separately updatable official zipapp.
+    imports = set()
+    with zipfile.ZipFile(CACHE / "yt-dlp") as archive:
+        for path in archive.namelist():
+            if path.endswith(".py"):
+                for node in ast.walk(ast.parse(archive.read(path))):
+                    if isinstance(node, ast.Import):
+                        imports.update(a.name for a in node.names)
+                    if isinstance(node, ast.ImportFrom) and not node.level:
+                        imports.add(node.module)
+    hidden = ["--hidden-import=" + name for name in sorted(imports - {"collections.abc"})
+              if name.split(".")[0] in sys.stdlib_module_names]
+    run(PY, "-m", "PyInstaller", "--noconfirm", "--noupx", "--onedir", "--console",
+        "--name", "MediaGrab", "--distpath", CACHE / "dist", "--workpath", CACHE / "work",
+        "--specpath", CACHE, "--log-level", "WARN", *hidden, HERE.parent / "companion/host.py")
+    shutil.copyfile(APP / "MediaGrab.exe", APP / "yt-dlp.exe")
+    shutil.copyfile(CACHE / "yt-dlp", APP / "yt-dlp.zip")
+
+
+def bundle():
+    manifest = {
+        "name": "com.media_grabber.host",
+        "description": "MediaGrab companion",
+        "path": "MediaGrab.exe",
+        "type": "stdio",
+        "allowed_origins": ["chrome-extension://fiobiginnlmmgbnijjdimhnocnhmehff/"],
+    }
+    (APP / "host.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    licenses = APP / "licenses"
+    licenses.mkdir(exist_ok=True)
+    for path in CACHE.glob("*-LICENSE.txt"):
+        shutil.copy(path, licenses)
+    shutil.copyfile(Path(sys.base_prefix) / "LICENSE.txt", licenses / "Python.txt")
+    shutil.copyfile(next(CACHE.glob("Lib/site-packages/pyinstaller-*.dist-info/licenses/COPYING.txt")),
+                    licenses / "PyInstaller.txt")
+    shutil.copyfile(HERE.parent / "LICENSE", licenses / "MediaGrab-MIT.txt")
+    shutil.copy("SOURCES.md", licenses)
+    shutil.copy("tools.json", licenses)
+    for name in ("deno-x86_64-pc-windows-msvc.zip", "ffmpeg-9.1-essentials_build.zip"):
+        with zipfile.ZipFile(CACHE / name) as z:
+            for entry in z.namelist():
+                file = Path(entry).name
+                if file in {"ffmpeg.exe", "ffprobe.exe", "deno.exe"}:
+                    with z.open(entry) as src, (APP / file).open("wb") as dst:
+                        shutil.copyfileobj(src, dst)
+                elif file.lower() in ("license", "license.txt", "readme.txt"):
+                    (licenses / ("ffmpeg-" + file)).write_bytes(z.read(entry))
+    for tool in ("ffmpeg", "ffprobe", "deno", "yt-dlp"):
+        if not (APP / (tool + ".exe")).is_file():
+            raise RuntimeError(tool)
+
+
+if __name__ == "__main__":
+    if sys.version_info[:3] != (3, 14, 3) or sys.maxsize <= 2**32:
+        sys.exit("Use CPython 3.14.3 x64")
+    if not PY.exists():
+        run(sys.executable, "-m", "venv", CACHE)
+    fetch()
+    if not ISCC.exists():
+        run(CACHE / "innosetup-6.7.4.exe", "/CURRENTUSER", "/VERYSILENT",
+            "/SUPPRESSMSGBOXES", "/NORESTART", "/NOICONS", "/TASKS=")
+    if hashlib.sha256(ISCC.read_bytes()).hexdigest() != "f02fa0e5f237b47d7ed1edae9b991866ec94fe02af61eb6a73e94f92fe8e0604":
+        sys.exit("Expected Inno Setup 6.7.4")
+    run(PY, "-m", "pip", "install", "--disable-pip-version-check", "-r", "requirements.txt")
+    freeze()
+    bundle()
+    run(ISCC, "/Q", "setup.iss")

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="referrer" content="no-referrer">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src https://*.cdninstagram.com https://*.fbcdn.net https://i.redd.it https://preview.redd.it https://cf.preview.redd.it https://pbs.twimg.com; media-src https://*.cdninstagram.com https://*.fbcdn.net https://video.twimg.com https://v.redd.it https://packaged-media.redd.it">
+    <title>MediaGrab</title>
+    <link rel="stylesheet" href="ui.css">
+    <link rel="stylesheet" href="layout.css">
+    <style>
+      body.viewer{background:#0e1015;color:#fff;height:100vh;display:flex;flex-direction:column;margin:0}
+      .viewer-bar{padding:12px 16px;background:#151821;border-bottom:1px solid #232732;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px}
+      .viewer-pill{font-size:10px;font-weight:500;padding:2px 8px;border-radius:999px;background:#1f2430;color:#cbd5e1;border:1px solid #2d3342}
+      .viewer-zoom{display:flex;align-items:center;background:#1c202b;border:1px solid #2a3040;border-radius:8px;padding:2px}
+      .viewer-zoom button{padding:6px;border-radius:6px;color:#cbd5e1}
+      .viewer-zoom button:hover{color:#fff;background:#282e3d}
+      .viewer-btn{padding:6px 10px;border-radius:8px;background:#1c202b;border:1px solid #2a3040;color:#e2e8f0;font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:6px}
+      .viewer-btn:hover{background:#252b39}
+      #stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:24px;background-image:radial-gradient(#242936 1px,transparent 1px);background-size:16px 16px}
+      #stage>*{max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 24px 56px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.1);transition:transform .25s cubic-bezier(.22,1,.36,1)}
+    </style>
+    <script src="ui.js" defer></script>
+    <script src="viewer.js" defer></script>
+  </head>
+  <body class="viewer">
+    <header class="viewer-bar">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-6 h-6 rounded-md flex items-center justify-center shrink-0" style="background-color: var(--accent);" data-icon="logo"></span>
+        <span id="filename" class="text-xs font-semibold truncate" style="color:#f1f5f9">MediaGrab</span>
+        <span id="info" class="viewer-pill" hidden></span>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <div id="zoom-controls" class="viewer-zoom" hidden>
+          <button id="zoom-out" type="button" title="Zoom out" aria-label="Zoom out" data-icon="zoomOut"></button>
+          <button id="zoom-reset" type="button" title="Reset zoom" class="px-2 text-[11px] font-mono tabular-nums" style="color:#cbd5e1">100%</button>
+          <button id="zoom-in" type="button" title="Zoom in" aria-label="Zoom in" data-icon="zoomIn"></button>
+        </div>
+        <button id="copy" type="button" class="viewer-btn" data-icon="copy"><span>Copy link</span></button>
+        <button id="save" type="button" class="btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold text-white flex items-center gap-1.5 shadow-sm" style="background-color: var(--accent);" data-icon="download"><span>Download</span></button>
+      </div>
+    </header>
+    <main id="stage"></main>
+  </body>
+</html>

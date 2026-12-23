@@ -1,0 +1,11 @@
+companion/host.log
+companion/com.media_grabber.host.json
+__pycache__/
+packaging/.build/
+packaging/output/
+
+# Local packaging and diagnostic outputs
+*.log
+*.exe
+*.zip
+*.pyc

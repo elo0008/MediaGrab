@@ -1,0 +1,623 @@
+import tempfile
+import threading
+import time
+import json
+import logging
+import os
+import platform
+import re
+import shutil
+import struct
+import subprocess
+import sys
+from importlib.util import find_spec
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, build_opener
+import winreg
+if __package__:
+    from . import public_media
+else:
+    import public_media
+    import release_update
+
+
+FROZEN = getattr(sys, "frozen", False)
+ROOT = Path(sys.executable).parent
+if FROZEN:
+    windows = Path(os.environ["SystemRoot"])
+    os.environ["PATH"] = os.pathsep.join(map(str, (
+        ROOT, windows / "System32", windows, windows / "System32/WindowsPowerShell/v1.0")))
+    os.environ["PYTHONIOENCODING"] = "utf-8"
+
+
+def tool(name):
+    return str(ROOT / name) if FROZEN else name
+
+
+def version(command, field=0):
+    try:
+        result = subprocess.run(
+            command, stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=10, check=True, encoding="utf-8", errors="replace",
+        )
+        return result.stdout.splitlines()[0].split()[field]
+    except FileNotFoundError:
+        return "Missing"
+    except (OSError, subprocess.SubprocessError, IndexError):
+        logging.exception("Version check failed for %s", command[0])
+        return "Version check failed"
+
+
+def yt_command():
+    if FROZEN:
+        return [tool("yt-dlp.exe"), "--no-plugin-dirs", "--proxy", "",
+                "--ffmpeg-location", str(ROOT), "--no-js-runtimes",
+                "--js-runtimes", "deno:" + tool("deno.exe")]
+    if find_spec("yt_dlp") is not None:
+        return [sys.executable, str(Path(__file__).with_name("public_media.py")),
+                "--no-plugin-dirs", "--proxy", ""]
+    return []
+
+
+def versions():
+    yt = yt_command()
+    return {
+        "Python": platform.python_version(),
+        "yt-dlp": version([*yt, "--ignore-config", "--version"]) if yt else "Missing",
+        "ffmpeg": version([tool("ffmpeg.exe"), "-version"], 2),
+        "Deno": version([tool("deno.exe"), "--version"], 1),
+    }
+
+
+def downloads_folder():
+    key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as folders:
+            path, _ = winreg.QueryValueEx(folders, "{374DE290-123F-4565-9164-39C4925E467B}")
+        return Path(os.path.expandvars(path))
+    except FileNotFoundError:
+        return Path.home() / "Downloads"
+
+
+INSTAGRAM = {"www.instagram.com", "instagram.com"}
+IG_POST = re.compile(r"/(?:[A-Za-z0-9_.]+/)?(?:p|reels?|tv)/([A-Za-z0-9_-]{1,64})/?")
+X_HOSTS = {"x.com", "twitter.com"}
+X_POST = re.compile(r"/([A-Za-z0-9_]{1,15}|i/web)/status/([0-9]{1,20})(?:/video/([1-9]))?/?")
+REDDIT = {"reddit.com", "www.reddit.com", "old.reddit.com", "v.redd.it", "redd.it"}
+NO_VIDEO = "This Reddit post has no downloadable video."
+BLOCKED_POST = "Reddit blocked this link. Open the post and use ` + right-click on the video."
+
+
+def valid_url(url):
+    if not isinstance(url, str) or "\\" in url or any(ord(c) <= 32 for c in url):
+        return False
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname or ""
+        return (parsed.scheme in ("http", "https") and parsed.username is None
+                and parsed.port in (None, 80, 443)
+                and ((host in X_HOSTS and X_POST.fullmatch(parsed.path) is not None)
+                     or (host in INSTAGRAM and parsed.scheme == "https" and IG_POST.fullmatch(parsed.path) is not None)
+                     or host in REDDIT or host in ("youtube.com", "youtu.be")
+                     or host.endswith(".youtube.com")))
+    except ValueError:
+        return False
+
+
+def post_id(url):
+    parsed = urlsplit(url)
+    pattern = (r"/([A-Za-z0-9]+)/?" if parsed.hostname == "redd.it" else
+               r"/(?:(?:r|user)/[^/]+/)?comments/([A-Za-z0-9]+)(?:/|$)")
+    match = re.match(pattern, parsed.path)
+    return match[1] if match else None
+
+
+class RedditRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not valid_url(newurl) or urlsplit(newurl).hostname not in REDDIT:
+            raise ValueError(f"HTTP {code} {msg}: {newurl}")
+        if urlsplit(newurl).path.startswith(("/login", "/account/login")):
+            raise ValueError(f"HTTP {code} {msg}: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def reddit_source(url):
+    parsed = urlsplit(url)
+    title = "Reddit video"
+    if parsed.hostname == "v.redd.it":
+        video_id = parsed.path.split("/")[1] if parsed.path else ""
+    else:
+        opener = build_opener(RedditRedirect)
+        if re.fullmatch(r"/(?:r/[^/]+/)?s/[A-Za-z0-9]+/?", parsed.path):
+            with opener.open(url, timeout=30) as response:
+                url = response.url
+        post = post_id(url)
+        if not post:
+            raise ValueError("Paste a Reddit video or post link.")
+        with opener.open(f"https://www.reddit.com/comments/{post}/.json?raw_json=1", timeout=30) as response:
+            data = json.load(response)
+        if isinstance(data, dict) and data.get("error"):
+            if str(data["error"]) == "403":
+                raise ValueError(BLOCKED_POST)
+            raise ValueError(json.dumps(data, ensure_ascii=False))
+        item = data[0]["data"]["children"][0]["data"]
+        title = item.get("title") or title
+        for entry in [item, *item.get("crosspost_parent_list", [])]:
+            media = entry.get("secure_media") or entry.get("media") or {}
+            video = media.get("reddit_video") or {}
+            source = video.get("dash_url") or video.get("fallback_url") or entry.get("url")
+            if valid_url(source) and urlsplit(source).hostname == "v.redd.it":
+                video_id = urlsplit(source).path.strip("/").split("/")[0]
+                break
+        else:
+            raise ValueError(NO_VIDEO)
+    if not re.fullmatch("[A-Za-z0-9]+", video_id):
+        raise ValueError("Paste a valid v.redd.it video link.")
+    return f"https://v.redd.it/{video_id}/DASHPlaylist.mpd", [
+        "--use-extractors", "generic$", "--retries", "0", "--fragment-retries", "0",
+        "--abort-on-unavailable-fragments",
+        "--replace-in-metadata", "id", "^.*$", video_id,
+        "--replace-in-metadata", "title", "^.*$", title.replace("\\", "\\\\"),
+    ]
+
+
+def send(reply):
+    payload = json.dumps(reply, ensure_ascii=False).encode("utf-8")
+    sys.stdout.buffer.write(struct.pack("<I", len(payload)) + payload)
+    sys.stdout.buffer.flush()
+
+
+def read_request():
+    # Unbuffered reads keep the cancel listener independent of Python's
+    # buffered stdin lock during interpreter shutdown.
+    def take(count):
+        data = bytearray()
+        while len(data) < count:
+            part = os.read(0, count - len(data))
+            if not part:
+                raise EOFError
+            data.extend(part)
+        return data
+    size, = struct.unpack("<I", take(4))
+    if not 0 < size <= 1024 * 1024:
+        raise ValueError("Invalid message size")
+    return json.loads(take(size))
+
+
+cancelled = threading.Event()
+report_progress = False
+
+
+def listen():
+    try:
+        if read_request().get("action") == "cancel":
+            cancelled.set()
+    except (EOFError, OSError, ValueError):
+        return
+
+
+def run_yt(args, timeout):
+    if cancelled.is_set():
+        return subprocess.CompletedProcess(args, 1, "", "Cancelled")
+    with tempfile.TemporaryFile() as errors, subprocess.Popen(
+            args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            stderr=errors, encoding="utf-8", errors="replace") as proc:
+        def stop_tree():
+            if proc.poll() is None:
+                try:
+                    subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
+                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
+                except (OSError, subprocess.SubprocessError):
+                    logging.exception("Failed to stop download tree")
+                    proc.kill()
+
+        finished = threading.Event()
+
+        def monitor():
+            deadline = time.monotonic() + timeout
+            while not finished.wait(0.1):
+                if cancelled.is_set() or time.monotonic() >= deadline:
+                    stop_tree()
+                    return
+
+        watcher = threading.Thread(target=monitor)
+        watcher.start()
+        lines = []
+        last = 0
+        try:
+            for line in proc.stdout:
+                if line.startswith("MG_PROGRESS "):
+                    now = time.monotonic()
+                    if report_progress and now - last >= 0.25:
+                        send({"progress": line[12:].strip()})
+                        last = now
+                else:
+                    lines.append(line)
+            proc.wait(timeout=15)
+        finally:
+            finished.set()
+            watcher.join()
+            stop_tree()
+        errors.seek(0)
+        return subprocess.CompletedProcess(args, proc.returncode, "".join(lines),
+                                           errors.read().decode("utf-8", "replace"))
+
+
+def resolve_x(url, number=None, media_id=None):
+    if not valid_url(url) or urlsplit(url).hostname not in X_HOSTS:
+        return {"error": "Paste an X post link."}
+    user, post, explicit = X_POST.fullmatch(urlsplit(url).path).groups()
+    if number is None:
+        number = int(explicit or 1)
+    if type(number) is not int or not 1 <= number <= 9:
+        return {"error": "Invalid X video number."}
+    if media_id is not None and (not isinstance(media_id, str) or not re.fullmatch(r"[\w-]{1,64}", media_id)):
+        return {"error": "Invalid X media identifier."}
+    yt = yt_command()
+    if not yt:
+        return {"error": "Install yt-dlp to open X videos."}
+    # A numbered permalink indexes all attachments. Unsuffixed posts also
+    # expose animated GIFs, which X serves as silent MP4s.
+    source = f"https://x.com/{user}/status/{post}"
+    if explicit:
+        source += f"/video/{explicit}"
+    try:
+        result = run_yt([
+            *yt, "--ignore-config", "--encoding", "utf-8", "--use-extractors", "twitter$",
+            "--no-playlist", "--retries", "0", "--extractor-retries", "0",
+            "--dump-single-json", "-f", "b[ext=mp4][protocol=https]/bv*[ext=mp4][protocol=https]",
+            "--", source,
+        ], timeout=120)
+        if result.returncode or re.search(r"HTTP Error (401|403|429)|login required", result.stderr, re.I):
+            logging.error("X extraction failed: %s", result.stderr)
+            return {"error": download_reason(result.stderr or "No video")}
+        data = json.loads(result.stdout)
+        entries = data.get("entries", [data])
+        index = 0 if explicit else number - 1
+        if media_id:
+            # Poster IDs remain stable when a post mixes photos and videos.
+            pattern = re.compile(r"/(?:ext_tw|amplify|tweet)_video(?:_thumb)?/" +
+                                 re.escape(media_id) + r"(?:[/.?]|$)")
+            index = next((i for i, entry in enumerate(entries)
+                          if str(entry.get("id")) == media_id or
+                          any(pattern.search(entry.get(key) or "") for key in ("thumbnail", "url"))), -1)
+        if not 0 <= index < len(entries):
+            return {"error": "Could not match the clicked video to this X post."}
+        entry = entries[index]
+        direct = entry.get("url") or ""
+        parsed = urlsplit(direct)
+        if (parsed.scheme != "https" or parsed.netloc != "video.twimg.com"
+                or not parsed.path.lower().endswith(".mp4") or "\\" in direct):
+            return {"error": "X did not provide a direct MP4."}
+        username = entry.get("uploader_id") or user
+        if not re.fullmatch("[A-Za-z0-9_]{1,15}", username):
+            return {"error": "Could not identify the X username."}
+        return {"url": direct, "name": f"{username}_{post}_{explicit or index + 1}"}
+    except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError, TypeError):
+        logging.exception("X extraction failed")
+        return {"error": "Could not read X video details. See host.log."}
+
+
+def instagram_source(url, number):
+    if not valid_url(url) or urlsplit(url).hostname not in INSTAGRAM:
+        raise ValueError("Invalid Instagram post.")
+    parsed = urlsplit(url)
+    if number is None:
+        number = 1
+    if type(number) is not int or not 1 <= number <= 20:
+        raise ValueError("Invalid carousel position.")
+    code = IG_POST.fullmatch(parsed.path)[1]
+    options = ["--use-extractors", "instagram$", "--playlist-items", str(number),
+               "--retries", "0", "--extractor-retries", "0", "--fragment-retries", "0"]
+    return ("https://www.instagram.com" + parsed.path, options,
+            f"instagram_{code}_{number}.%(ext)s")
+
+
+def resolve_instagram(url, number):
+    try:
+        source, options, _ = instagram_source(url, number)
+        yt = yt_command()
+        if not yt:
+            return {"error": "Install yt-dlp to open Instagram videos."}
+        result = run_yt([*yt, "--ignore-config", "--encoding", "utf-8", *options,
+                         "--simulate", "-f", "b[protocol=https][ext=mp4]",
+                         "--print", "urls", "--", source], 120)
+        if result.returncode:
+            logging.error("Instagram extraction failed: %s", result.stderr)
+            return {"error": result.stderr.strip() or "Could not read this Instagram video."}
+        direct = result.stdout.strip()
+        parsed = urlsplit(direct)
+        if (parsed.scheme == "https" and parsed.path.endswith(".mp4") and
+                re.fullmatch(r"(?:[\w.-]+\.cdninstagram\.com|instagram\.[\w.-]+\.fbcdn\.net)", parsed.netloc)
+                and not any(ord(c) <= 32 for c in direct)):
+            return {"url": direct}
+        return {"error": "Instagram did not provide a direct MP4."}
+    except (ValueError, OSError, subprocess.TimeoutExpired) as error:
+        return {"error": str(error)}
+
+
+VIDEO_CODECS = {
+    "mp4": ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac", "-movflags", "+faststart"],
+    "webm": ["-c:v", "libvpx-vp9", "-row-mt", "1", "-cpu-used", "5", "-c:a", "libopus"],
+    "mkv": ["-c:v", "libx264", "-preset", "veryfast", "-c:a", "aac"],
+}
+AUDIO_CODECS = {"mp3": "libmp3lame", "m4a": "aac", "wav": "pcm_s16le"}
+
+
+def convert(src, fmt, height):
+    out = src.with_name("converted." + fmt)
+    if fmt in AUDIO_CODECS:
+        args = ["-map", "0:a:0", "-vn", "-c:a", AUDIO_CODECS[fmt]]
+    else:
+        scale = f"scale=-2:trunc(min(ih\\,{height})/2)*2" if height else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+        args = ["-map", "0:v:0", "-map", "0:a:0?", "-vf", scale,
+                "-pix_fmt", "yuv420p", *VIDEO_CODECS[fmt]]
+    result = run_yt([tool("ffmpeg.exe"), "-nostdin", "-loglevel", "error", "-n", "-protocol_whitelist", "file,pipe", "-i",
+                     str(src), *args, str(out)], 24 * 60 * 60)
+    if result.returncode:
+        logging.error("FFmpeg conversion failed: %s", result.stderr)
+        return None
+    return out
+
+
+def pick_folder():
+    script = (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
+        "$d.Description = 'Choose MediaGrab download folder'; "
+        "$d.UseDescriptionForTitle = $true; "
+        "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }"
+    )
+    try:
+        result = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-STA", "-Command", script],
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120,
+        )
+        selected = (result.stdout or "").strip()
+        if selected:
+            return {"folder": selected}
+        return {"cancelled": True}
+    except (OSError, subprocess.SubprocessError):
+        logging.exception("Folder picker failed")
+        return {"error": "Could not open the Windows folder picker."}
+
+
+def destination(subfolder):
+    base = downloads_folder().resolve()
+    if not subfolder:
+        return base
+    if not isinstance(subfolder, str) or len(subfolder) > 260:
+        raise ValueError("Invalid download folder.")
+    candidate = Path(subfolder)
+    if candidate.is_absolute():
+        if ".." in candidate.parts:
+            raise ValueError("Invalid download folder.")
+        return candidate.resolve()
+    for part in subfolder.replace("\\", "/").split("/"):
+        if (not part or part.strip() != part or part.endswith(".") or
+                re.search(r'[<>:"\\|?*\x00-\x1f]', part) or os.path.isreserved(part)):
+            raise ValueError("Invalid download folder.")
+    target = (base / subfolder).resolve()
+    if not target.is_relative_to(base):
+        raise ValueError("Choose a folder inside Downloads.")
+    return target
+
+
+def download_reason(detail):
+    """Classify the failure without displaying raw URLs or yt-dlp diagnostics."""
+    if public_media.BLOCKED in detail:
+        return public_media.BLOCKED
+    message = re.sub(r"https?://\S+", "", detail.lower())
+    if re.search(r"sign[ -]?in|log[ -]?in|authentication required|http error 401|private video", message):
+        return "This media requires login or permission. Only public media is supported."
+    if re.search(r"http error (403|429|451)|forbidden|rate.limit|captcha|access denied|geo.restricted|blocked", message):
+        return "The site blocked this request or limited access. Try again later."
+    if "drm" in message:
+        return "This media is protected by DRM and cannot be downloaded."
+    if re.search(r"http error (404|410)|not found|has been removed|video unavailable", message):
+        return "This media is unavailable. Check the link or whether the post was removed."
+    if re.search(r"unsupported url|no suitable extractor|unsupported site", message):
+        return "This site or link is unsupported. Try a direct public media link."
+    if re.search(r"no video|no media|no formats|requested format is not available", message):
+        return "No downloadable media was found for this link or format."
+    if re.search(r"network|timed? out|timeout|connection|dns|resolve|name resolution|getaddrinfo|certificate|ssl|http error 5", message):
+        return "Network error reaching the site. Check your connection and try again."
+    return "Download failed. See companion/host.log for the full error."
+
+
+def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""):
+    if (not isinstance(fmt, str) or fmt not in {"best", *VIDEO_CODECS, *AUDIO_CODECS}
+            or type(height) is not int or height not in (0, 144, 240, 360, 480, 720, 1080, 1440, 2160)):
+        return {"error": "Unsupported format or resolution."}
+    try:
+        public_media.check_url(url)
+    except (ValueError, PermissionError):
+        logging.exception("Rejected media address")
+        return {"error": public_media.BLOCKED}
+    except OSError:
+        logging.exception("Media hostname lookup failed")
+        return {"error": download_reason("DNS lookup failed")}
+    general = not valid_url(url)
+    yt = yt_command()
+    if not yt:
+        return {"error": "Install yt-dlp to download videos."}
+    if not shutil.which(tool("ffmpeg.exe")):
+        return {"error": "Install FFmpeg to combine video and sound."}
+    reddit = urlsplit(url).hostname in REDDIT
+    reddit_post = reddit and urlsplit(url).hostname != "v.redd.it"
+    options = ["--use-extractors", "youtube$"]
+    x_post = urlsplit(url).hostname in X_HOSTS
+    selector = "bv*+ba/b"
+    if fmt in AUDIO_CODECS:
+        selector = "ba/b"
+    elif (fmt == "best" or fmt in VIDEO_CODECS) and height:
+        selector = f"bv*[height<={height}]+ba/b[height<={height}]/bv*+ba/b"
+    template = "%(title).100B [%(id)s].%(ext)s"
+    instagram = urlsplit(url).hostname in INSTAGRAM
+    if general:
+        options = ["--playlist-items", "1", "--no-js-runtimes",
+                   "--hls-prefer-native", "--retries", "0"]
+    elif instagram:
+        try:
+            url, options, template = instagram_source(url, number)
+        except ValueError as error:
+            return {"error": str(error)}
+    elif x_post:
+        selected = resolve_x(url, number, media_id)
+        if "error" in selected:
+            return selected
+        url = selected["url"]
+        template = selected["name"] + ".%(ext)s"
+        options = ["--use-extractors", "generic$", "--no-overwrites", "--retries", "0"]
+    elif reddit:
+        try:
+            url, options = reddit_source(url)
+        except (HTTPError, URLError, OSError, ValueError) as error:
+            logging.exception("Reddit request failed")
+            if isinstance(error, HTTPError) and error.code == 403:
+                return {"error": BLOCKED_POST}
+            if isinstance(error, OSError):
+                return {"error": download_reason(str(error))}
+            return {"error": str(error)}
+        except (KeyError, TypeError, IndexError):
+            logging.exception("Unexpected Reddit response")
+            return {"error": "Could not read the Reddit post."}
+    try:
+        folder = destination(subfolder)
+        folder.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".media-grabber-", dir=folder) as staging:
+            result = run_yt([
+                *yt, "--ignore-config", "--no-playlist", "--windows-filenames",
+                "--encoding", "utf-8", *options,
+                "-o", template,
+                "-f", selector, "-S", "res,vcodec:h264,acodec:aac",
+                "--merge-output-format", "mp4", "--print", "after_move:filepath",
+                "--progress", "--newline", "--no-colors", "--progress-template",
+                "download:MG_PROGRESS %(progress._percent_str)s %(progress._speed_str)s",
+                "-P", staging, "--", url,
+            ], timeout=24 * 60 * 60)
+            path = result.stdout.rstrip("\r\n")
+            if cancelled.is_set():
+                return {"error": "Cancelled"}
+            if result.returncode == 0 and path and Path(path).is_file():
+                src = Path(path).resolve()
+                if src.parent != Path(staging).resolve():
+                    return {"error": "Unexpected download path."}
+                if general and src.suffix.lower() not in {
+                        ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".mp3", ".ogg",
+                        ".m4a", ".aac", ".flac", ".opus", ".wav", ".ts", ".flv"}:
+                    return {"error": "The link did not return supported media."}
+                name = src.name
+                if fmt != "best":
+                    if report_progress:
+                        send({"progress": "Converting to " + fmt.upper() + "..."})
+                    name = src.with_suffix("." + fmt).name
+                    src = convert(src, fmt, height)
+                    if cancelled.is_set():
+                        return {"error": "Cancelled"}
+                    if not src:
+                        return {"error": "Could not convert the file. Check that the source has the requested track."}
+                dest = folder / name
+                counter = 0
+                while True:
+                    try:
+                        src.rename(dest)  # Windows refuses an existing destination.
+                        return {"path": str(dest)}
+                    except FileExistsError:
+                        counter += 1
+                        dest = folder / f"{Path(name).stem} ({counter}){Path(name).suffix}"
+        logging.error("yt-dlp exited with %s\n%s\n%s", result.returncode,
+                      result.stderr, result.stdout)
+        if reddit_post and "HTTP Error 403" in result.stderr:
+            return {"error": BLOCKED_POST}
+        if reddit and "No video formats found" in result.stderr:
+            return {"error": NO_VIDEO}
+        return {"error": download_reason(result.stderr or result.stdout)}
+    except ValueError as error:
+        return {"error": str(error)}
+    except subprocess.TimeoutExpired as error:
+        logging.error("yt-dlp timed out: %s", (error.stderr or b"").decode("utf-8", "replace"))
+        return {"error": "The download timed out after 24 hours."}
+    except OSError:
+        logging.exception("Download failed")
+        return {"error": "Could not run yt-dlp or save the video. See host.log for details."}
+
+
+def main():
+    if os.name == "nt":
+        import msvcrt
+        for stream in (sys.stdin, sys.stdout):
+            msvcrt.setmode(stream.fileno(), os.O_BINARY)
+
+    global report_progress
+    public_media.protect_network()
+    request = read_request()
+    if isinstance(request, dict) and request.get("action") == "ping":
+        reply = {"versions": versions(), "downloadsRoot": str(downloads_folder())}
+        if FROZEN and release_update.due(ROOT):
+            reply["updateDue"] = True
+    elif FROZEN and isinstance(request, dict) and request.get("action") == "update":
+        try:
+            release_update.update(ROOT)
+        except Exception:
+            logging.exception("Skipped yt-dlp update")
+        reply = {}
+    elif isinstance(request, dict) and request.get("action") == "download":
+        report_progress = True
+        threading.Thread(target=listen, daemon=True).start()
+        reply = download(request.get("url"), request.get("videoNumber"), request.get("mediaId"),
+                         request.get("format", "best"), request.get("height", 0), request.get("folder", ""))
+        if cancelled.is_set() and "path" not in reply:
+            reply = {"error": "Cancelled"}
+    elif isinstance(request, dict) and request.get("action") == "publicImage":
+        try:
+            reply = public_media.image(request.get("url"), send)
+        except (OSError, ValueError) as error:
+            logging.exception("Could not fetch pasted image")
+            reply = {"error": str(error) if isinstance(error, ValueError) else download_reason(str(error))}
+    elif isinstance(request, dict) and request.get("action") == "pickFolder":
+        reply = pick_folder()
+    elif isinstance(request, dict) and request.get("action") == "show":
+        path = Path(request.get("path", "")).resolve()
+        allowed_roots = [downloads_folder().resolve()]
+        if request.get("folder"):
+            try:
+                allowed_roots.append(destination(request.get("folder")))
+            except ValueError:
+                pass
+        if any(path.is_relative_to(root) for root in allowed_roots) and path.is_file():
+            subprocess.run(["explorer.exe", "/select,", str(path)], stdin=subprocess.DEVNULL,
+                           capture_output=True, timeout=20)
+            reply = {"shown": True}
+        else:
+            reply = {"error": "File no longer in download folder."}
+    elif isinstance(request, dict) and request.get("action") == "resolveInstagram":
+        reply = resolve_instagram(request.get("url"), request.get("videoNumber"))
+    elif isinstance(request, dict) and request.get("action") == "resolveX":
+        reply = resolve_x(request.get("url"), request.get("videoNumber"), request.get("mediaId"))
+    else:
+        reply = {"error": "Unsupported action"}
+    send(reply)
+
+
+if __name__ == "__main__":
+    if FROZEN:
+        if Path(sys.executable).name.lower() == "yt-dlp.exe":
+            archive = ROOT / "yt-dlp.zip"
+            if sys.argv[1:2] == ["--mediagrab-candidate"]:
+                sys.argv.pop(1)
+                archive = ROOT / "candidate.zip"
+            with archive.open("rb"):
+                sys.path.insert(0, str(archive))
+                public_media.run_guarded()
+            sys.exit(0)
+        sys.stderr = open(ROOT / "host.log", "a", encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+    logging.basicConfig(stream=sys.stderr, format="%(asctime)s %(message)s")
+    try:
+        main()
+    except Exception:
+        logging.exception("Native messaging failed")
+        sys.exit(1)
