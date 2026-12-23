@@ -13,12 +13,15 @@ build includes these components and the accompanying license files.
   and EJS 0.9.0 https://github.com/yt-dlp/ejs/tree/0.9.0
   The original zipapp is loaded by MediaGrab's guarded yt-dlp.exe.
 * Deno 2.9.10 (MIT) https://github.com/denoland/deno/tree/v2.9.10
-* FFmpeg and FFprobe 9.1 (GPL v3), unmodified Gyan Windows essentials
-  binaries https://github.com/GyanD/codexffmpeg/releases/tag/9.1
-  Source https://github.com/FFmpeg/FFmpeg/tree/74e4393595
-  Source archive https://github.com/FFmpeg/FFmpeg/archive/74e4393595.tar.gz
-  See ffmpeg-README.txt for build configuration and libraries and ffmpeg-LICENSE.
 * Inno Setup 6.7.4 https://github.com/jrsoftware/issrc/tree/is-6_7_4
 
-Before public distribution, provide corresponding source for the GPL build
-including its linked libraries and build scripts alongside the binaries.
+## Downloaded separately during Windows setup
+
+Setup downloads Gyan's FFmpeg 9.1 Windows essentials ZIP directly from
+https://github.com/GyanD/codexffmpeg/releases/tag/9.1 and verifies the
+SHA-256 in tools.json. MediaGrabSetup.exe contains neither FFmpeg nor FFprobe.
+Setup installs those two unmodified executables and the upstream GPL v3 text
+and build information as licenses/ffmpeg-LICENSE and licenses/ffmpeg-README.txt.
+FFmpeg source revision https://github.com/FFmpeg/FFmpeg/tree/74e4393595
+and archive https://github.com/FFmpeg/FFmpeg/archive/74e4393595.tar.gz.
+See the distributor README for linked libraries and their versions.

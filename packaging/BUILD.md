@@ -3,7 +3,7 @@
 Use Windows x64 with CPython 3.14.3 x64 and Windows curl. From the repository
 root run `python packaging/build.py`. The build creates an isolated environment,
 installs the pinned PyInstaller dependencies there, checks the release hashes,
-and installs Inno Setup 6.7.4 for the build user if absent. It expects the
+skips the setup-only FFmpeg archive, and installs Inno Setup 6.7.4 for the build user if absent. It expects the
 per-user compiler in LocalAppData/Programs/Inno Setup 6. Build artifacts go
 under packaging/.build and packaging/output. Distribute the installer and the
 extension directory, never the environment or build tree.
@@ -13,6 +13,8 @@ entry point runs the official cross-platform yt-dlp release as a zipapp under
 the existing connection and subprocess restrictions. Using the standalone
 upstream Windows executable would bypass those in-process protections.
 The Windows registry points Chrome to host.json next to MediaGrab.exe.
+
+Windows setup requires internet access and Windows tar.exe. Test a failed download before releasing.
 
 Run `python -m unittest companion.test_public_media` with yt-dlp available
 to the development interpreter. For release testing use a clean Windows user,

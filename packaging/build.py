@@ -21,8 +21,13 @@ def run(*args):
     subprocess.run(args, check=True, stdin=subprocess.DEVNULL, timeout=1200)
 
 
+FFMPEG = "ffmpeg-9.1-essentials_build.zip"
+
+
 def fetch():
     for name, (url, expected) in json.loads(Path("tools.json").read_text()).items():
+        if name == FFMPEG:
+            continue  # Acquired directly from Gyan on the end user's machine.
         target = CACHE / name
         if not target.exists():
             temp = target.with_suffix(".download")
@@ -73,16 +78,19 @@ def bundle():
     shutil.copyfile(HERE.parent / "LICENSE", licenses / "MediaGrab-MIT.txt")
     shutil.copy("SOURCES.md", licenses)
     shutil.copy("tools.json", licenses)
-    for name in ("deno-x86_64-pc-windows-msvc.zip", "ffmpeg-9.1-essentials_build.zip"):
-        with zipfile.ZipFile(CACHE / name) as z:
-            for entry in z.namelist():
-                file = Path(entry).name
-                if file in {"ffmpeg.exe", "ffprobe.exe", "deno.exe"}:
-                    with z.open(entry) as src, (APP / file).open("wb") as dst:
-                        shutil.copyfileobj(src, dst)
-                elif file.lower() in ("license", "license.txt", "readme.txt"):
-                    (licenses / ("ffmpeg-" + file)).write_bytes(z.read(entry))
-    for tool in ("ffmpeg", "ffprobe", "deno", "yt-dlp"):
+    with zipfile.ZipFile(CACHE / "deno-x86_64-pc-windows-msvc.zip") as z:
+        with z.open("deno.exe") as src, (APP / "deno.exe").open("wb") as dst:
+            shutil.copyfileobj(src, dst)
+    forbidden = {"ffmpeg.exe", "ffprobe.exe", "ffplay.exe"}
+    if any(path.name.lower() in forbidden for path in APP.rglob("*")):
+        raise RuntimeError("Unexpected FFmpeg binaries in installer payload")
+    url, digest = json.loads(Path("tools.json").read_text())[FFMPEG]
+    if url != "https://github.com/GyanD/codexffmpeg/releases/download/9.1/" + FFMPEG or not (
+            len(digest) == 64 and all(c in "0123456789abcdef" for c in digest)):
+        raise ValueError("Unexpected FFmpeg pin")
+    (CACHE / "ffmpeg.iss").write_text(
+        f'#define ToolsUrl "{url}"\n#define ToolsHash "{digest}"\n', encoding="ascii")
+    for tool in ("deno", "yt-dlp"):
         if not (APP / (tool + ".exe")).is_file():
             raise RuntimeError(tool)
 
