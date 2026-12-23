@@ -14,6 +14,8 @@ right-click the media to see the available actions.
 
 ## Set up Chrome
 
+**MediaGrabSetup.exe includes the extension.** It is the only file you need to install.
+
 1. Get **MediaGrabSetup.exe** and **SHA256SUMS.txt** from the same trusted
    [release](https://github.com/elo0008/MediaGrab/releases). Check the
    installer's SHA-256 before running it. The installer is unsigned. Windows
@@ -32,17 +34,18 @@ right-click the media to see the available actions.
 
 Pin MediaGrab in Chrome, open it and click **Check companion**.
 
-For browser-only images or thumbnails, extract **MediaGrab-extension.zip**
-to a permanent location, open `chrome://extensions`, turn on Developer mode,
-click **Load unpacked**, select the extracted **extension** folder and
-choose **Skip for now**. Keep that folder in place.
+**MediaGrab-source.zip** is for inspecting or building the project. If you
+only want browser-based image and thumbnail downloads, you can extract it
+to a permanent location and load its `media-grabber/extension` folder
+through Chrome’s **Load unpacked** button. Choose **Skip for now** when asked
+about setup.
 
 ## Save media
 
 - Hold the hotkey and right-click the image or video. Select a download
-  action or **More formats**. A thumbnail is the published cover. On an
-  Instagram video without a readable cover, **Save current frame** captures
-  the visible frame when Chrome permits it.
+  action or **More formats**. **Download thumbnail** looks for available cover artwork.
+  The separate Instagram **Save current frame** option was tested with a
+  sample video on a simulated page. Chrome can block frame capture.
 - For a link, paste a public URL in the popup and click **Download**.
   Availability depends on the site and the media. The companion is required
   for pasted links, video, audio and video conversion.
@@ -64,8 +67,9 @@ The local companion receives requests from Chrome via native messaging.
 It includes a Python runtime, yt-dlp and Deno. It retrieves public media,
 uses Deno for JavaScript when required, inspects tracks with FFprobe and
 merges or converts them with FFmpeg. The extension also fetches images and
-covers directly from media hosts. A companion check may check GitHub for a
-stable yt-dlp release at most weekly and download a verified update.
+covers directly from media hosts. At most once a week, checking the
+companion can also trigger a background check for a stable yt-dlp update
+on GitHub. The updater checks the release hash before installing it.
 Links and errors can appear in the local companion log. Review logs for
 private information before attaching them to an issue.
 
@@ -88,8 +92,8 @@ Pinterest and Facebook are unsupported.
 ## Update or uninstall
 
 Run setup again to update the installed folder. At `chrome://extensions`
-click **Reload** on MediaGrab and refresh open tabs. A separately extracted
-ZIP needs to be updated in its own folder.
+click **Reload** on MediaGrab and refresh open tabs. If you loaded a folder manually,
+update that folder separately.
 
 To uninstall, close active downloads and remove **MediaGrab Companion**
 under Windows **Settings → Apps → Installed apps**. Then open

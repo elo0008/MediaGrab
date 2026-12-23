@@ -24,14 +24,13 @@ The unsigned installer may trigger Windows SmartScreen. Only continue if you
 trust the source and have checked the file. If unsure, cancel. Do not disable
 SmartScreen.
 
-## Extension only
+## Optional browser-only setup
 
-Extract MediaGrab-extension.zip to a permanent folder. Open `chrome://extensions`,
-turn on **Developer mode**, click **Load unpacked** and select the extracted
-**extension** folder. Choose **Skip for now** for browser-only images and
-available thumbnails. The companion is needed for video, audio and pasted links.
-It uses yt-dlp, Deno, FFmpeg and FFprobe. A companion check can start a background
-check for a stable yt-dlp release at most once a week.
+The Windows installer includes the extension. To use just the browser features
+without running setup, extract MediaGrab-source.zip to a permanent folder.
+Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**
+and select `media-grabber/extension`. Choose **Skip for now**. Video, audio
+and pasted links require the local tools installed by MediaGrabSetup.exe.
 
 ## Use, update and remove
 
@@ -40,7 +39,7 @@ media. Choose a download action. Download only what you have the right to save.
 
 For upgrades, close active downloads and run setup again. It keeps the same
 folder. Click **Reload** on MediaGrab at `chrome://extensions` and refresh tabs.
-If you previously loaded a standalone ZIP, Chrome still uses that directory.
+If you previously loaded a folder manually, Chrome still uses that directory.
 Update those files in place or load the installed folder instead.
 
 To uninstall, remove **MediaGrab Companion** from Windows Settings → Apps →

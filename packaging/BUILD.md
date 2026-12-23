@@ -5,8 +5,8 @@ root run `python packaging/build.py`. The build creates an isolated environment,
 installs the pinned PyInstaller dependencies there, checks the release hashes,
 skips the setup-only FFmpeg archive, and installs Inno Setup 6.7.4 for the build user if absent. It expects the
 per-user compiler in LocalAppData/Programs/Inno Setup 6. Build artifacts go
-under packaging/.build and packaging/output. Distribute the installer and the
-extension directory, never the environment or build tree.
+under packaging/.build and packaging/output. The installer includes the extension. Release the installer, clean source ZIP
+and checksums. Keep the build environment and tool caches local.
 
 The two executable entry points share a frozen Python runtime. The yt-dlp.exe
 entry point runs the official cross-platform yt-dlp release as a zipapp under
