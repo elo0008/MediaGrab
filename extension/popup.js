@@ -67,13 +67,13 @@
     }
   });
 
-  if (URL.canParse(GITHUB_ISSUES_URL)) {
+  const report = document.getElementById("report-issue");
+  if (typeof GITHUB_ISSUES_URL === "string" && GITHUB_ISSUES_URL.trim() && URL.canParse(GITHUB_ISSUES_URL)) {
     const url = new URL(GITHUB_ISSUES_URL);
     if (url.origin === "https://github.com" && !url.username && !url.password &&
         /^\/[\w.-]+\/[\w.-]+\/issues(?:\/new(?:\/choose)?)?\/?$/.test(url.pathname)) {
-      const report = document.getElementById("report-issue");
-      report.href = url.href;
       report.hidden = false;
+      report.onclick = () => chrome.tabs.create({ url: url.href });
     }
   }
 

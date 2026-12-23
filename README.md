@@ -102,7 +102,7 @@ media stays in its save folder.
 
 ## Help and licensing
 
-[Report a problem or request a site](https://github.com/elo0008/MediaGrab/issues)
+Use the flag button in the popup header or [Report a problem or request a site](https://github.com/elo0008/MediaGrab/issues)
 · [Buy me a coffee](https://buymeacoffee.com/elo_000.8)
 · [Build instructions](packaging/BUILD.md)
 
