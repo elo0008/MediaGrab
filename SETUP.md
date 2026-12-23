@@ -1,35 +1,43 @@
 # MediaGrab for Chrome on Windows x64
 
-## Load the extension
+## Install with MediaGrabSetup.exe
 
-1. Extract the MediaGrab extension ZIP to a permanent folder. Keep the files there.
-2. In Chrome, open `chrome://extensions` and turn on **Developer mode**.
-3. Click **Load unpacked** and choose the **extension** directory containing
-   manifest.json. Its ID should be `fiobiginnlmmgbnijjdimhnocnhmehff`.
-4. Pin MediaGrab from Chrome's Extensions menu and open it. If replacing
-   files in an existing unpacked folder, click **Reload** and refresh open tabs.
+1. Verify the installer against SHA256SUMS.txt from a trusted release. Run
+   MediaGrabSetup.exe as your Windows user. No administrator rights, Python
+   installation or command line are needed.
+2. Stay online. Setup downloads Gyan’s pinned FFmpeg 9.1 essentials ZIP
+   (about 114 MiB) from GitHub, checks its SHA-256 and uses Windows tar.exe
+   to extract FFmpeg, FFprobe and their notices. If setup fails, check
+   your connection and free disk space, then click **Retry**.
+3. On the last screen, click **Copy** for the extension folder. Its default
+   location is `%LOCALAPPDATA%\MediaGrab\Companion\extension`.
+4. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click
+   **Load unpacked** and paste the copied folder path into the folder picker.
+   Select that folder. The ID should be `fiobiginnlmmgbnijjdimhnocnhmehff`.
+5. Pin MediaGrab, open it and click **Check companion**.
 
-## Optional companion
+The unsigned installer may trigger Windows SmartScreen. Only continue if you
+trust the source and have checked the file. If unsure, cancel. Do not disable
+SmartScreen.
 
-Choose **Skip for now** to save images and thumbnails with Chrome alone.
-For video, audio and pasted media links, run **MediaGrabSetup.exe** once as
-your Windows user. It installs into `%LOCALAPPDATA%\MediaGrab\Companion`
-and registers the native host for this extension. You do not need administrator
-rights, Python or any command-line setup.
+## Extension only
 
-Windows SmartScreen may show “Windows protected your PC” because this build
-is unsigned and has no established reputation. Check the source and compare
-the file's SHA-256 with a trusted copy of the release hash. If unsure, cancel.
-Only if verified and permitted by your device policy, choose **More info**
-and **Run anyway**. Do not disable SmartScreen.
+Extract MediaGrab-extension.zip to a permanent folder and load its **extension**
+subfolder using step 4. Choose **Skip for now** for browser-only images and
+available thumbnails. The companion is needed for video, audio and pasted links.
+It uses yt-dlp, Deno, FFmpeg and FFprobe. A companion check can start a background
+check for a stable yt-dlp release at most once a week.
 
-Open MediaGrab and click **Check companion**. The companion uses yt-dlp to
-retrieve media, Deno for JavaScript, FFprobe to inspect streams and FFmpeg
-to merge or convert them. Companion checks can start a background check for
-a stable yt-dlp release at most once per week. No account is needed for setup.
+## Use, update and remove
 
-On supported media, hold your configured hotkey (backquote by default) and
-right-click. Choose a download action. To remove the companion, close active
-downloads and uninstall **MediaGrab Companion** in Windows Settings → Apps
-→ Installed apps. Your downloaded media stays in its save folder. Remove
-the Chrome extension separately at `chrome://extensions`.
+Hold your configured hotkey (backquote by default) and right-click supported
+media. Choose a download action. Download only what you have the right to save.
+
+For upgrades, close active downloads and run setup again. It keeps the same
+folder. Click **Reload** on MediaGrab at `chrome://extensions` and refresh tabs.
+If you previously loaded a standalone ZIP, Chrome still uses that directory.
+Update those files in place or load the installed folder instead.
+
+To uninstall, remove **MediaGrab Companion** from Windows Settings → Apps →
+Installed apps. At `chrome://extensions`, click **Remove** on MediaGrab.
+Saved downloads stay in their original folder.

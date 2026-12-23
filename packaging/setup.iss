@@ -8,18 +8,22 @@ DefaultDirName={localappdata}\MediaGrab\Companion
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-UsePreviousAppDir=no
+UsePreviousAppDir=yes
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
-DisableFinishedPage=yes
+DisableFinishedPage=no
 UninstallDisplayIcon={app}\MediaGrab.exe
 OutputDir=output
 OutputBaseFilename=MediaGrabSetup
 Compression=lzma2/fast
 SolidCompression=no
 
+[Messages]
+UninstalledAll=MediaGrab has been uninstalled. Open chrome://extensions and click Remove on MediaGrab to finish removing it from Chrome. Your downloads are unchanged.
+
 [Files]
+Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
 Source: ".build\dist\MediaGrab\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs
 
 Source: "{tmp}\{#ToolDir}\bin\ffmpeg.exe"; DestDir: "{app}"; ExternalSize: 110590976; Flags: external ignoreversion
@@ -39,9 +43,50 @@ Type: files; Name: "{app}\candidate.zip"
 [Code]
 var
   DownloadPage: TDownloadWizardPage;
+  IsUpgrade: Boolean;
+  FolderEdit: TNewEdit;
+  CopyButton: TNewButton;
+
+procedure CopyFolder(Sender: TObject);
+begin
+  FolderEdit.SelectAll;
+  SendMessage(FolderEdit.Handle, $0301, 0, 0);  { WM_COPY }
+  CopyButton.Caption := 'Copied';
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+var
+  Y: Integer;
+  Steps: String;
+begin
+  if CurPageID <> wpFinished then Exit;
+  WizardForm.FinishedHeadingLabel.Caption := 'Finish setting up MediaGrab in Chrome';
+  Steps := '1. Open chrome://extensions and turn on Developer mode.' + #13#10 +
+    '2. Click Load unpacked and select the folder below.' + #13#10 +
+    '3. Pin MediaGrab and click Check companion.';
+  if IsUpgrade then
+    Steps := 'Open chrome://extensions, click Reload on MediaGrab and refresh open tabs. The extension folder has not moved.' + #13#10#13#10 +
+      'If you have not loaded it yet:' + #13#10 + Steps;
+  WizardForm.FinishedLabel.Caption := Steps;
+  WizardForm.FinishedLabel.AdjustHeight;
+  Y := WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(14);
+  FolderEdit.Text := ExpandConstant('{app}\extension');
+  FolderEdit.SetBounds(WizardForm.FinishedLabel.Left, Y,
+    WizardForm.FinishedLabel.Width - ScaleX(76), ScaleY(23));
+  CopyButton.SetBounds(FolderEdit.Left + FolderEdit.Width + ScaleX(6), Y - ScaleY(1),
+    ScaleX(70), ScaleY(24));
+end;
+
 
 procedure InitializeWizard;
 begin
+  FolderEdit := TNewEdit.Create(WizardForm);
+  FolderEdit.Parent := WizardForm.FinishedPage;
+  FolderEdit.ReadOnly := True;
+  CopyButton := TNewButton.Create(WizardForm);
+  CopyButton.Parent := WizardForm.FinishedPage;
+  CopyButton.Caption := 'Copy';
+  CopyButton.OnClick := @CopyFolder;
   DownloadPage := CreateDownloadPage('Getting FFmpeg and FFprobe',
     'Downloading the 9.1 essentials ZIP from Gyan on GitHub (114 MiB) and checking its SHA-256.', nil);
   DownloadPage.ShowBaseNameInsteadOfUrl := True;
@@ -52,6 +97,7 @@ var
   ExitCode: Integer;
   Failure: String;
 begin
+  IsUpgrade := FileExists(ExpandConstant('{app}\extension\manifest.json'));
   Result := '';
   repeat
     DownloadPage.Clear;
