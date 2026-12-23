@@ -22,13 +22,19 @@ right-click the media to see the available actions.
 2. Run setup as your Windows user with internet access. No administrator
    rights or separate Python installation are needed. Setup installs the
    extension and companion under `%LOCALAPPDATA%\MediaGrab\Companion`.
-3. Click **Copy** on the last screen. In Chrome open `chrome://extensions`,
-   enable **Developer mode**, click **Load unpacked** and paste the folder
-   path. Choose the folder containing `manifest.json`.
-4. Pin MediaGrab, open its popup and select **Check companion**.
+3. On **One more step in Chrome**, click **Copy chrome://extensions**.
+   Click Chrome’s address bar and press **Ctrl + V**, then **Enter**. Turn on
+   **Developer mode** at the top right.
+4. Return to the guide and click **Copy extension folder path**. In Chrome
+   click **Load unpacked**, paste into the **Folder** box and click **Select Folder**.
+5. Click **Done**. To reopen the instructions later, search for
+   **MediaGrab setup guide** in the Windows Start menu.
+
+Pin MediaGrab in Chrome, open it and click **Check companion**.
 
 For browser-only images or thumbnails, extract **MediaGrab-extension.zip**
-to a permanent location, load its **extension** folder as in step 3 and
+to a permanent location, open `chrome://extensions`, turn on Developer mode,
+click **Load unpacked**, select the extracted **extension** folder and
 choose **Skip for now**. Keep that folder in place.
 
 ## Save media

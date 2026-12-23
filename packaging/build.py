@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
 import zipfile
@@ -59,6 +60,28 @@ def freeze():
     shutil.copyfile(CACHE / "yt-dlp", APP / "yt-dlp.zip")
 
 
+def build_guide():
+    # Use the Windows desktop framework already present on Windows 10/11.
+    framework = Path(os.environ["SystemRoot"]) / "Microsoft.NET/Framework64/v4.0.30319"
+    icons = HERE.parent / "extension/icons"
+    images = [(n, (icons / f"mediagrab-{n}.png").read_bytes()) for n in (16, 32, 48, 128)]
+    # The Start menu reads the executable icon before the guide opens.
+    with (CACHE / "guide.ico").open("wb") as icon:
+        icon.write(struct.pack("<HHH", 0, 1, len(images)))
+        offset = 6 + 16 * len(images)
+        for size, data in images:
+            icon.write(struct.pack("<BBBBHHII", size, size, 0, 0, 1, 32, len(data), offset))
+            offset += len(data)
+        for _, data in images:
+            icon.write(data)
+    refs = ["WindowsBase", "PresentationCore", "PresentationFramework"]
+    run(framework / "csc.exe", "/nologo", "/target:winexe", "/optimize+",
+        "/out:" + str(APP / "SetupGuide.exe"), "/win32icon:" + str(CACHE / "guide.ico"),
+        "/reference:" + str(framework / "System.Xaml.dll"),
+        *["/reference:" + str(framework / "WPF" / (name + ".dll")) for name in refs],
+        "/resource:SetupGuide.xaml,SetupGuide.xaml", "SetupGuide.cs")
+
+
 def bundle():
     manifest = {
         "name": "com.media_grabber.host",
@@ -108,5 +131,6 @@ if __name__ == "__main__":
         sys.exit("Expected Inno Setup 6.7.4")
     run(PY, "-m", "pip", "install", "--disable-pip-version-check", "-r", "requirements.txt")
     freeze()
+    build_guide()
     bundle()
     run(ISCC, "/Q", "setup.iss")

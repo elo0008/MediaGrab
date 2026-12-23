@@ -12,7 +12,8 @@ UsePreviousAppDir=yes
 DisableDirPage=yes
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
-DisableFinishedPage=no
+; The installed guide is the final screen and can also run independently.
+DisableFinishedPage=yes
 UninstallDisplayIcon={app}\MediaGrab.exe
 OutputDir=output
 OutputBaseFilename=MediaGrabSetup
@@ -31,6 +32,12 @@ Source: "{tmp}\{#ToolDir}\bin\ffprobe.exe"; DestDir: "{app}"; ExternalSize: 1103
 Source: "{tmp}\{#ToolDir}\LICENSE"; DestDir: "{app}\licenses"; DestName: "ffmpeg-LICENSE"; ExternalSize: 35147; Flags: external ignoreversion
 Source: "{tmp}\{#ToolDir}\README.txt"; DestDir: "{app}\licenses"; DestName: "ffmpeg-README.txt"; ExternalSize: 43002; Flags: external ignoreversion
 
+[Icons]
+Name: "{userprograms}\MediaGrab setup guide"; Filename: "{app}\SetupGuide.exe"; WorkingDir: "{app}"
+
+[Run]
+Filename: "{app}\SetupGuide.exe"; Parameters: "{code:GuideArguments}"; Flags: nowait skipifsilent
+
 [Registry]
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.media_grabber.host"; ValueType: string; ValueData: "{app}\host.json"; Flags: uninsdeletekeyifempty uninsdeletevalue
 
@@ -44,49 +51,14 @@ Type: files; Name: "{app}\candidate.zip"
 var
   DownloadPage: TDownloadWizardPage;
   IsUpgrade: Boolean;
-  FolderEdit: TNewEdit;
-  CopyButton: TNewButton;
 
-procedure CopyFolder(Sender: TObject);
+function GuideArguments(Param: String): String;
 begin
-  FolderEdit.SelectAll;
-  SendMessage(FolderEdit.Handle, $0301, 0, 0);  { WM_COPY }
-  CopyButton.Caption := 'Copied';
+  if IsUpgrade then Result := '--upgrade' else Result := '';
 end;
-
-procedure CurPageChanged(CurPageID: Integer);
-var
-  Y: Integer;
-  Steps: String;
-begin
-  if CurPageID <> wpFinished then Exit;
-  WizardForm.FinishedHeadingLabel.Caption := 'Finish setting up MediaGrab in Chrome';
-  Steps := '1. Open chrome://extensions and turn on Developer mode.' + #13#10 +
-    '2. Click Load unpacked and select the folder below.' + #13#10 +
-    '3. Pin MediaGrab and click Check companion.';
-  if IsUpgrade then
-    Steps := 'Open chrome://extensions, click Reload on MediaGrab and refresh open tabs. The extension folder has not moved.' + #13#10#13#10 +
-      'If you have not loaded it yet:' + #13#10 + Steps;
-  WizardForm.FinishedLabel.Caption := Steps;
-  WizardForm.FinishedLabel.AdjustHeight;
-  Y := WizardForm.FinishedLabel.Top + WizardForm.FinishedLabel.Height + ScaleY(14);
-  FolderEdit.Text := ExpandConstant('{app}\extension');
-  FolderEdit.SetBounds(WizardForm.FinishedLabel.Left, Y,
-    WizardForm.FinishedLabel.Width - ScaleX(76), ScaleY(23));
-  CopyButton.SetBounds(FolderEdit.Left + FolderEdit.Width + ScaleX(6), Y - ScaleY(1),
-    ScaleX(70), ScaleY(24));
-end;
-
 
 procedure InitializeWizard;
 begin
-  FolderEdit := TNewEdit.Create(WizardForm);
-  FolderEdit.Parent := WizardForm.FinishedPage;
-  FolderEdit.ReadOnly := True;
-  CopyButton := TNewButton.Create(WizardForm);
-  CopyButton.Parent := WizardForm.FinishedPage;
-  CopyButton.Caption := 'Copy';
-  CopyButton.OnClick := @CopyFolder;
   DownloadPage := CreateDownloadPage('Getting FFmpeg and FFprobe',
     'Downloading the 9.1 essentials ZIP from Gyan on GitHub (114 MiB) and checking its SHA-256.', nil);
   DownloadPage.ShowBaseNameInsteadOfUrl := True;

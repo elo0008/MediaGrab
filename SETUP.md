@@ -9,12 +9,16 @@
    (about 114 MiB) from GitHub, checks its SHA-256 and uses Windows tar.exe
    to extract FFmpeg, FFprobe and their notices. If setup fails, check
    your connection and free disk space, then click **Retry**.
-3. On the last screen, click **Copy** for the extension folder. Its default
-   location is `%LOCALAPPDATA%\MediaGrab\Companion\extension`.
-4. In Chrome, open `chrome://extensions`, turn on **Developer mode**, click
-   **Load unpacked** and paste the copied folder path into the folder picker.
-   Select that folder. The ID should be `fiobiginnlmmgbnijjdimhnocnhmehff`.
-5. Pin MediaGrab, open it and click **Check companion**.
+3. On **One more step in Chrome**, click **Copy chrome://extensions**.
+   Click Chrome’s address bar and press **Ctrl + V**, then **Enter**. Turn on
+   **Developer mode** at the top right.
+4. Return to the guide and click **Copy extension folder path**. In Chrome
+   click **Load unpacked**, paste into the **Folder** box and click **Select Folder**.
+5. Click **Done**. To reopen the instructions later, search for
+   **MediaGrab setup guide** in the Windows Start menu.
+
+Pin MediaGrab in Chrome, open it and click **Check companion**.
+The extension ID is `fiobiginnlmmgbnijjdimhnocnhmehff`.
 
 The unsigned installer may trigger Windows SmartScreen. Only continue if you
 trust the source and have checked the file. If unsure, cancel. Do not disable
@@ -22,8 +26,9 @@ SmartScreen.
 
 ## Extension only
 
-Extract MediaGrab-extension.zip to a permanent folder and load its **extension**
-subfolder using step 4. Choose **Skip for now** for browser-only images and
+Extract MediaGrab-extension.zip to a permanent folder. Open `chrome://extensions`,
+turn on **Developer mode**, click **Load unpacked** and select the extracted
+**extension** folder. Choose **Skip for now** for browser-only images and
 available thumbnails. The companion is needed for video, audio and pasted links.
 It uses yt-dlp, Deno, FFmpeg and FFprobe. A companion check can start a background
 check for a stable yt-dlp release at most once a week.

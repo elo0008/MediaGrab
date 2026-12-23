@@ -1,6 +1,6 @@
 # Building MediaGrabSetup.exe
 
-Use Windows x64 with CPython 3.14.3 x64 and Windows curl. From the repository
+Use Windows x64 with CPython 3.14.3 x64 and Windows curl. The setup guide is compiled with the Windows .NET Framework 4.x C# compiler and WPF. From the repository
 root run `python packaging/build.py`. The build creates an isolated environment,
 installs the pinned PyInstaller dependencies there, checks the release hashes,
 skips the setup-only FFmpeg archive, and installs Inno Setup 6.7.4 for the build user if absent. It expects the
