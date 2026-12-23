@@ -1,6 +1,5 @@
 (() => {
   const views = {
-    support: document.getElementById("view-support"),
     home: document.getElementById("view-home"),
     settings: document.getElementById("view-settings"),
     history: document.getElementById("view-history"),
@@ -665,12 +664,7 @@
     renderSettingsControls();
   };
 
-  document.getElementById("support").onclick = () => showView("support");
-  document.getElementById("support-back").onclick = () => showView("home");
-  const link = document.getElementById("support-link");
-  link.onclick = () => chrome.runtime.sendMessage({action:"openSupport"});
-  chrome.runtime.sendMessage({action:"supportStatus"}).then(reply => {
-    link.hidden = !reply?.enabled;
-    document.getElementById("support-note").hidden = !link.hidden;
-  });
+  const support = document.getElementById("support");
+  support.hidden = !SUPPORT_URL;
+  support.onclick = () => chrome.tabs.create({url: SUPPORT_URL});
 })();

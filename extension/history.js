@@ -31,24 +31,3 @@ chrome.runtime.onMessage.addListener((message, sender, reply) => {
     .then(() => reply({}), () => reply({error:"Could not update history."}));
   return true;
 });
-
-function supportLink() {
-  if (!SUPPORT_URL) return;
-  try {
-    const url = new URL(SUPPORT_URL);
-    if (url.protocol === "https:" && !url.username && !url.password && !url.port &&
-        ["buymeacoffee.com","paypal.me","www.paypal.me","paypal.com","www.paypal.com"].includes(url.hostname)) return url.href;
-  } catch { return; }
-}
-
-chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  const url = supportLink();
-  if (message?.action === "supportStatus") {
-    reply({enabled:Boolean(url)});
-    return;
-  }
-  if (message?.action === "openSupport" && sender.url === chrome.runtime.getURL("popup.html") && url) {
-    chrome.tabs.create({url}).then(() => reply({opened:true}), () => reply({opened:false}));
-    return true;
-  }
-});
