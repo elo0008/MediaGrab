@@ -110,7 +110,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     if (pending && message.action === "downloadStatus") show(message.state.text);
   });
 
-  function show(text, file, retry) {
+  function show(text, file, retry, retryLabel = 'Retry') {
     if (pending && notice?.host.isConnected && notice.running) {
       notice.label.textContent = text;
       notice.label.title = text;
@@ -141,7 +141,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       row.append(reveal);
     }
     else if (retry) {
-      const retryBtn = button("Retry", retry);
+      const retryBtn = button(retryLabel, retry);
       retryBtn.style.cssText = "background:#e11d48;color:#fff";
       row.append(retryBtn);
     }
@@ -192,7 +192,17 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     place((innerWidth - 384)/2, (innerHeight - 360)/2);
   }
 
-  async function perform(media, open) {
+  function saveFrame(readFrame) {
+    try {
+      const frame = readFrame();
+      if (frame) return perform(frame, false);
+      show("No readable frame. Try again on the current video.");
+    } catch {
+      show("Chrome could not capture this video frame.");
+    }
+  }
+
+  async function perform(media, open, readFrame) {
     if (missing && media.type === "video" && (!open || ["x","instagram"].includes(media.site))) return lockedPanel();
     if (!media.url) return show(media.missing);
     if (!open && pending) return;
@@ -214,6 +224,9 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       result = "Could not reach MediaGrab. Refresh this page and try again.";
     }
     if (!open) pending = false;
+    if (readFrame && result === "Thumbnail unavailable.") {
+      return show(result, null, () => saveFrame(readFrame), "Save current frame");
+    }
     if (result?.includes("companion is not installed")) {
       missing = true;
       notice?.host.remove();
@@ -309,8 +322,8 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       closeBtn.title = "Close";
       const footer = el("div", "pad", control("Download", () => {
         chrome.storage.local.set({[key]:{format,height}}).catch(() => {});
-        const {forViewer, thumbnail, ...data} = media;
-        if (format.startsWith("thumbnail-")) perform({...thumbnail,format:format.slice(10)},false);
+        const {forViewer, thumbnail, readFrame, ...data} = media;
+        if (format.startsWith("thumbnail-")) perform({...thumbnail,format:format.slice(10)},false,readFrame);
         else perform({...data,format,height},false);
       }, "primary full", "download"));
       footer.style.cssText = "background:var(--bg-surface-subtle);border-top:1px solid var(--border-subtle);padding:12px 16px 16px";
@@ -345,11 +358,13 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const x = event.clientX, y = event.clientY;
-    const { forViewer, thumbnail, ...data } = media;
+    const { forViewer, thumbnail, readFrame, ...data } = media;
     const items = [{ symbol: "download", label: "Download " + media.type, run: () => perform(data, false) }];
     if (media.type === "video") items.push({
-      symbol:"image", label:thumbnail ? "Download thumbnail" : "Download thumbnail · Unavailable",
-      run:() => thumbnail ? perform(thumbnail, false) : show("Thumbnail unavailable.")
+      symbol:"image", label:thumbnail ? "Download thumbnail" :
+        readFrame ? "Save current frame" : "Download thumbnail · Unavailable",
+      run:() => thumbnail ? perform(thumbnail, false, readFrame) :
+        readFrame ? saveFrame(readFrame) : show("Thumbnail unavailable.")
     });
     items.push({
       symbol: "external", label: "Open in new tab",

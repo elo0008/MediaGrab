@@ -142,7 +142,8 @@ function imageFilename(message, image) {
   if (message.site === "instagram") {
     if (!/^[\w-]{1,64}$/.test(message.postID) || !Number.isInteger(message.imageNumber) ||
         message.imageNumber < 1 || message.imageNumber > 20) throw new Error("Invalid Instagram image");
-    return "instagram_" + message.postID + "_" + message.imageNumber + "." + image.ext;
+    return "instagram_" + message.postID + "_" + message.imageNumber +
+      (message.frame ? "_frame." : ".") + image.ext;
   }
   if (message.site === "youtube") return new URL(image.url).pathname.split("/")[2] + "_thumbnail." + image.ext;
   if (message.site === "x") {
@@ -221,7 +222,15 @@ async function handleMedia(message, job) {
     return openViewer("video", url.href);
   }
   let image;
-  try { image = await readImage(message.url, message.site, job, message.artwork); }
+  try {
+    if (message.frame && message.site === "instagram" && message.action === "downloadImage") {
+      if (!message.url.startsWith("data:image/png;base64,")) throw Error("Invalid video frame.");
+      const blob = await (await fetch(message.url)).blob();
+      const bitmap = await createImageBitmap(blob);
+      bitmap.close();
+      image = {blob, ext:"png"};
+    } else image = await readImage(message.url, message.site, job, message.artwork);
+  }
   catch (error) { return {error:error.message}; }
   if (!image) return { error: message.artwork ? "Thumbnail unavailable." : "Could not load the original image or its preview." };
   if (message.action === "openMedia") {

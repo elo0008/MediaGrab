@@ -9,6 +9,45 @@
       rect.top <= event.clientY && event.clientY < rect.bottom;
   }
 
+  // Instagram removes the poster from playing blob videos. Read the public
+  // page payload again on every gesture, never a previous Reel's cached cover.
+  function pageCovers(code, index, carousel) {
+    const candidates = [];
+    for (const script of document.querySelectorAll('script[type="application/json"]')) {
+      const text = script.textContent;
+      if (!text.includes(code) || !text.includes("image_versions2")) continue;
+      try {
+        JSON.parse(text, (_, item) => {
+          if (item?.code !== code) return item;
+          const slides = item.carousel_media;
+          const video = Array.isArray(slides) ? (carousel ? slides[index - 1] : null) :
+            !carousel && index === 1 ? item : null;
+          if (video?.media_type === 2 && Array.isArray(video.image_versions2?.candidates)) {
+            candidates.push(...video.image_versions2.candidates);
+          }
+          return item;
+        });
+      } catch { /* A partial script during navigation is not a match. */ }
+    }
+    return candidates.filter(c => c?.url).sort((a,b) => b.width*b.height - a.width*a.height)
+      .map(c => c.url);
+  }
+
+  function frameReader(video, code, index) {
+    const source = video.currentSrc;
+    const page = location.href;
+    return () => {
+      if (!video.isConnected || source !== video.currentSrc || location.href !== page ||
+          video.readyState < 2 || !video.videoWidth || video.mediaKeys) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext("2d").drawImage(video, 0, 0);
+      return {type:"image", site:"instagram", postID:code, imageNumber:index,
+        frame:true, url:canvas.toDataURL("image/png")};
+    };
+  }
+
   let held = false;
   let pointer;
   let override;
@@ -58,15 +97,6 @@
     const article = path.find(el => el.matches?.("article"));
     const dialog = path.find(el => el.matches?.('[role="dialog"]'));
     const scope = link || article || dialog || path.find(el => el.matches?.("main")) || document;
-    // Comment timestamps precede the post timestamp in Instagram's dialog.
-    // Re-read the current article on each gesture, even when the dialog is reused.
-    const permalink = (article || dialog) && [...scope.querySelectorAll("a[href] time")]
-      .map(time => time.closest("a"))
-      .find(anchor => anchor.origin === location.origin && post.test(anchor.pathname));
-    const url = new URL(link?.href || permalink?.href || location.href);
-    const match = url.pathname.match(post);
-    if (!match || url.origin !== location.origin) return;
-
     // The click can land on the transparent player controls or carousel overlay.
     const hitSlide = path.find(el => el.matches?.("li") && el.style.transform.startsWith("translateX("));
     const media = [...(hitSlide || scope).querySelectorAll("video, img")].filter(el =>
@@ -76,24 +106,66 @@
       return cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
     });
     if (!target) return;
-    const slide = target.closest("li");
+    // Prefer the innermost player boundary with a unique post permalink.
+    // A Reel scroller can contain several players and a stale page URL.
+    let permalink = link;
+    let ambiguous = false;
+    for (let node = target.parentElement; !permalink && node; node = node.parentElement) {
+      if (node === document.body || node === document.documentElement) break;
+      const multiple = node.querySelectorAll("video").length > 1;
+      if (multiple && !target.closest("li[style*=translateX]")) {
+        ambiguous = true;
+        break;
+      }
+      const links = [...node.querySelectorAll("a[href]")].filter(a =>
+        a.origin === location.origin && post.test(a.pathname) &&
+        (a.querySelector("time") || (!a.querySelector("img, video") && /\/reels?\//.test(a.pathname))));
+      const codes = new Set(links.map(a => a.pathname.match(post)[2]));
+      if (codes.size > 1) {
+        ambiguous = true;
+        break;
+      }
+      if (codes.size === 1) permalink = links[0];
+      if (node === scope) break;
+    }
+    const url = new URL(permalink?.href || location.href);
+    const match = url.pathname.match(post);
+    if (!match || url.origin !== location.origin) return;
+    const slide = target.closest("li[style*=translateX]");
     const offset = slide?.style.transform.match(/^translateX\((-?[\d.]+)px\)$/);
+    const pageIndex = location.pathname.match(post)?.[2] === match[2] && new URL(location.href).searchParams.get("img_index");
     const index = offset && slide.clientWidth ? Math.round(Math.abs(Number(offset[1])) / slide.clientWidth) + 1 :
-      Number(url.searchParams.get("img_index") || 1);
+      Number(url.searchParams.get("img_index") || pageIndex || 1);
     if (!Number.isInteger(index) || index < 1 || index > 20) return;
     const base = "https://www.instagram.com" + url.pathname;
     if (target instanceof HTMLVideoElement || match[1] !== "p" || link?.querySelector('svg[aria-label="Clip"]')) {
-      const covers = [target.poster];
-      for (const img of media) {
-        if (!(img instanceof HTMLImageElement) || (slide && img.closest("li") !== slide)) continue;
-        if (!img.src.includes("profile_pic")) covers.push(...posterSources(img));
+      const code = match[2];
+      const playing = target instanceof HTMLVideoElement;
+      const carousel = Boolean(slide || pageIndex || url.searchParams.has("img_index"));
+      const covers = playing ? [target.poster] : posterSources(target);
+      if (playing) {
+        // A reused dialog can have a grid or another player behind it.
+        // Do not use arbitrary overlapping images or an unbound og:image.
+        const owned = !ambiguous && (permalink ||
+          (!dialog && location.pathname.match(post)?.[2] === code && scope.querySelectorAll("video").length === 1));
+        if (owned) covers.push(...pageCovers(code, index, carousel));
+        if (owned && !carousel && index === 1 && match[1] !== "p") {
+          for (const anchor of document.querySelectorAll('a[href*="/reel/"],a[href*="/p/"]')) {
+            if (anchor.origin !== location.origin || anchor.pathname.match(post)?.[2] !== code ||
+                anchor.querySelector("video") || anchor.querySelectorAll("img").length !== 1) continue;
+            const img = anchor.querySelector("img");
+            if (!img.src.includes("profile_pic") && img.naturalWidth >= 100) covers.push(...posterSources(img));
+          }
+        }
       }
-      if (!dialog && !slide && index === 1 && post.test(location.pathname) &&
-          location.pathname.match(post)[2] === match[2]) {
-        covers.push(document.querySelector('meta[property="og:image"]')?.content);
-      }
+      const valid = covers.filter(value => {
+        if (!value || !URL.canParse(value)) return false;
+        const src = new URL(value);
+        return src.protocol === "https:" && cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
+      });
       return { type: "video", site: "instagram", url: base, videoNumber: index,
-        thumbnail:videoArtwork("instagram", covers, "instagram_" + match[2] + "_" + index) };
+        readFrame:playing ? frameReader(target, code, index) : undefined,
+        thumbnail:videoArtwork("instagram", valid, "instagram_" + code + "_" + index) };
     }
     return { type: "image", site: "instagram", url: target.currentSrc || target.src,
       postID: match[2], imageNumber: index };

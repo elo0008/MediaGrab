@@ -6,7 +6,7 @@
 | YouTube home tiles | N/A | Tested with mocks only | Tested with mocks only |
 | YouTube search tiles | N/A | Passed live | Passed live |
 | YouTube Shorts player | N/A | Passed live | Passed live |
-| Instagram Reel | N/A | Tested with mocks only | Tested with mocks only |
+| Instagram Reel | N/A | Tested with mocks only | Passed live |
 | Instagram post | Tested with mocks only | Tested with mocks only | Tested with mocks only |
 | Instagram popup | Tested with mocks only | Tested with mocks only | Tested with mocks only |
 | Instagram carousel | Tested with mocks only | Tested with mocks only | Tested with mocks only |
@@ -20,7 +20,12 @@ Live thumbnail checks verified browser saves, not exhaustive quality across all
 CDN variants. N/A means that this video surface has no separate still-image
 action. Its artwork is tested in the thumbnail column.
 
-The signed-out YouTube home page had no tiles. Instagram required signup,
+A playing public Instagram Reel with no poster saved a 720×1280 cover.
+Navigation between Reels, a reused popup, the second video slide and
+the separate Save current frame action were tested on synthetic pages.
+The frame test used a real decoded video and saved a PNG.
+
+The signed-out YouTube home page had no tiles. Instagram required signup for the profile popup,
 Reddit presented a human verification challenge and X failed to load.
 Local fixtures tested the actual menu actions with synthetic artwork and a
 mock native port, including the second Instagram slide. They cannot verify
