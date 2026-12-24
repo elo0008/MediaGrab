@@ -241,14 +241,34 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         sendResponse({ ...reply, error: reply?.saved ? undefined : msg });
       });
     };
-    chrome.storage.local.get({ companionMissing: false, folder: "" }).then(({ companionMissing, folder }) => {
+    const allImages = Array.isArray(message.items) && message.items.every(it => it.type === "image");
+    chrome.storage.local.get({ companionMissing: false, companionCapabilities: null, folder: "" }).then(({ companionMissing, companionCapabilities, folder }) => {
+      const hasDownloadAll = Array.isArray(companionCapabilities) && companionCapabilities.includes("downloadAll");
       if (companionMissing) return runBrowserZip();
+      if (Array.isArray(companionCapabilities) && !hasDownloadAll) {
+        if (allImages) return runBrowserZip();
+        const msg = "Update MediaGrab to use this";
+        setStatus(false, msg);
+        sendResponse({ error: msg });
+        return;
+      }
       let port;
       let fellBack = false;
       function finishAll(reply) {
         if (port && port !== activePort) return;
         activePort = null;
         if (!fellBack) {
+          if (/unsupported action/i.test(reply?.error || "")) {
+            chrome.storage.local.set({ companionCapabilities: [] }).catch(() => {});
+            if (allImages) {
+              fellBack = true;
+              return runBrowserZip();
+            }
+            const msg = "Update MediaGrab to use this";
+            setStatus(false, msg);
+            sendResponse({ error: msg });
+            return;
+          }
           const file = reply?.path ? { path: reply.path } : undefined;
           if (file) recordDownload(file);
           const msg = file
@@ -307,6 +327,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const error = chrome.runtime.lastError;
     if (!error) {
       companionState(false);
+      chrome.storage.local.set({
+        companionCapabilities: Array.isArray(reply?.capabilities) ? reply.capabilities : []
+      }).catch(() => {});
       sendResponse(reply);
       if (reply?.updateDue) {
         chrome.runtime.sendNativeMessage(host, { action: "update" }).catch(() => {});

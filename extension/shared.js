@@ -409,15 +409,34 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const x = event.clientX, y = event.clientY;
-    const { forViewer, thumbnail, readFrame, allItems, ...data } = media;
+    const { forViewer, thumbnail, readFrame, allItems, allCount, collectAll, ...data } = media;
     const items = [{ symbol: "download", label: "Download " + media.type, run: () => perform(data, false) }];
-    if (Array.isArray(allItems) && allItems.length >= 2) {
+    const count = (Array.isArray(allItems) && allItems.length >= 2) ? allItems.length
+      : (Number.isInteger(allCount) && allCount >= 2 && typeof collectAll === "function") ? allCount : 0;
+    if (count >= 2) {
       const zipName = media.site === "instagram" && media.postID
         ? "instagram_" + media.postID
         : media.site === "x" && media.username && media.postID
           ? media.username + "_" + media.postID
           : media.title || (media.site ? media.site + "_post" : "MediaGrab_post");
-      items.push({ symbol: "download", label: `Download all (${allItems.length})`, run: () => performAll(allItems, zipName) });
+      items.push({
+        symbol: "download",
+        label: `Download all (${count})`,
+        async run() {
+          if (Array.isArray(allItems) && allItems.length >= 2) return performAll(allItems, zipName);
+          if (pending) return;
+          pending = true;
+          cancelBatch = false;
+          show(`Collecting ${count} slides...`);
+          let collected;
+          try { collected = await collectAll(); } catch {}
+          pending = false;
+          if (!Array.isArray(collected) || collected.length !== count) {
+            return show("Could not collect all slides. Try again or download slides individually.");
+          }
+          return performAll(collected, zipName);
+        }
+      });
     }
     if (media.type === "video") items.push({
       symbol:"image", label:thumbnail ? "Download thumbnail" :
@@ -430,15 +449,18 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       run: () => perform({ ...thumbnail, post: media.url }, true)
     });
     const openUnavailable = media.site === "general" && media.type === "video" && media.direct === false;
+    if (!media.hideOpenInNewTab) {
+      items.push({
+        symbol: "external",
+        label: openUnavailable ? "Open in new tab · Unavailable" : "Open in new tab",
+        run() {
+          if (openUnavailable) return show("No direct video file URL is available for this stream.");
+          const selected = forViewer ? forViewer(show) : data;
+          if (selected) perform(selected, true);
+        }
+      });
+    }
     items.push({
-      symbol: "external",
-      label: openUnavailable ? "Open in new tab · Unavailable" : "Open in new tab",
-      run() {
-        if (openUnavailable) return show("No direct video file URL is available for this stream.");
-        const selected = forViewer ? forViewer(show) : data;
-        if (selected) perform(selected, true);
-      }
-    }, {
       symbol: "settings", label: "More formats",
       run: () => moreFormats(media, x, y)
     });

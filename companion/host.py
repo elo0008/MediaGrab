@@ -652,7 +652,11 @@ def main():
     public_media.protect_network()
     request = read_request()
     if isinstance(request, dict) and request.get("action") == "ping":
-        reply = {"versions": versions(), "downloadsRoot": str(downloads_folder())}
+        reply = {
+            "versions": versions(),
+            "downloadsRoot": str(downloads_folder()),
+            "capabilities": ["downloadAll", "pickFolder"],
+        }
         if FROZEN and release_update.due(ROOT):
             reply["updateDue"] = True
     elif FROZEN and isinstance(request, dict) and request.get("action") == "update":

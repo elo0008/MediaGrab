@@ -77,6 +77,107 @@
     }
   }
 
+  function carouselDots(scope) {
+    if (!scope?.querySelectorAll) return;
+    for (const container of scope.querySelectorAll("._acvz")) {
+      const dots = [...container.querySelectorAll("._acnb")];
+      if (dots.length >= 2) {
+        const activeIndex = dots.findIndex(d => d.classList.contains("_acnf"));
+        return { dots, activeIndex: activeIndex >= 0 ? activeIndex : 0 };
+      }
+    }
+  }
+
+  function activeSlideMedia(root) {
+    const slides = [...root.querySelectorAll("li")].filter(li =>
+      li.style?.transform?.startsWith("translateX(")
+    );
+    const current = slides.find(li => /^translateX\(0px\)$/.test(li.style.transform)) ||
+      slides.find(li => {
+        const r = li.getBoundingClientRect();
+        return r.width >= 100 && r.left >= 0 && li.querySelector("video, img");
+      });
+    if (!current) return;
+    const video = current.querySelector("video");
+    if (video) return video;
+    return [...current.querySelectorAll("img")].find(img => {
+      try {
+        const src = new URL(img.currentSrc || img.src, location.href);
+        return cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
+      } catch { return false; }
+    });
+  }
+
+  async function waitForSlide(root, targetIndex, timeoutMs = 2500) {
+    const deadline = Date.now() + timeoutMs;
+    while (Date.now() < deadline) {
+      const info = carouselDots(root);
+      const mediaEl = activeSlideMedia(root);
+      if (info && info.activeIndex === targetIndex && mediaEl) {
+        if (mediaEl instanceof HTMLVideoElement || mediaEl.complete) return mediaEl;
+      }
+      await new Promise(r => setTimeout(r, 60));
+    }
+    return null;
+  }
+
+  async function stepCarousel(root, code, totalSlides) {
+    const initial = carouselDots(root);
+    if (!initial || initial.dots.length !== totalSlides) return null;
+    const originalIndex = initial.activeIndex;
+    const clickNav = label => {
+      const btn = root.querySelector(`button[aria-label="${label}"]`);
+      if (btn) { btn.click(); return true; }
+      return false;
+    };
+    const items = [];
+    const seen = new Set();
+    try {
+      // Move to slide 0 first
+      for (let guard = 0; guard < totalSlides; guard++) {
+        const info = carouselDots(root);
+        if (!info || info.activeIndex === 0) break;
+        if (!clickNav("Go back")) break;
+        await waitForSlide(root, info.activeIndex - 1);
+      }
+      for (let idx = 0; idx < totalSlides; idx++) {
+        const mediaEl = await waitForSlide(root, idx);
+        if (!mediaEl) break;
+        if (mediaEl instanceof HTMLVideoElement) {
+          const key = "v:" + idx;
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push({ type: "video", site: "instagram", url: "https://www.instagram.com/p/" + code + "/", videoNumber: idx + 1 });
+          }
+        } else {
+          const src = mediaEl.currentSrc || mediaEl.src;
+          const key = "i:" + new URL(src).pathname;
+          if (!seen.has(key)) {
+            seen.add(key);
+            items.push({ type: "image", site: "instagram", url: src, postID: code, imageNumber: idx + 1 });
+          }
+        }
+        if (idx < totalSlides - 1) {
+          if (!clickNav("Next")) break;
+        }
+      }
+    } finally {
+      // Restore the original slide
+      for (let guard = 0; guard < totalSlides; guard++) {
+        const info = carouselDots(root);
+        if (!info || info.activeIndex === originalIndex) break;
+        if (info.activeIndex > originalIndex) {
+          if (!clickNav("Go back")) break;
+          await waitForSlide(root, info.activeIndex - 1, 1500);
+        } else {
+          if (!clickNav("Next")) break;
+          await waitForSlide(root, info.activeIndex + 1, 1500);
+        }
+      }
+    }
+    return items.length === totalSlides ? items : null;
+  }
+
   function frameReader(video, code, index) {
     const source = video.currentSrc;
     const page = location.href;
@@ -182,10 +283,12 @@
       Number(url.searchParams.get("img_index") || pageIndex || 1);
     if (!Number.isInteger(index) || index < 1 || index > 20) return;
     const base = "https://www.instagram.com" + url.pathname;
+    const carouselRoot = article || dialog || scope;
+    const dotInfo = carouselDots(carouselRoot);
+    const carousel = Boolean(slide || pageIndex || url.searchParams.has("img_index") || dotInfo);
     if (target instanceof HTMLVideoElement || match[1] !== "p" || link?.querySelector('svg[aria-label="Clip"]')) {
       const code = match[2];
       const playing = target instanceof HTMLVideoElement;
-      const carousel = Boolean(slide || pageIndex || url.searchParams.has("img_index"));
       const covers = playing ? [target.poster] : posterSources(target);
       if (playing) {
         // A reused dialog can have a grid or another player behind it.
@@ -207,14 +310,23 @@
         const src = new URL(value);
         return src.protocol === "https:" && cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
       });
+      const isReel = match[1] === "reel" || match[1] === "reels" || Boolean(link?.querySelector('svg[aria-label="Clip"]'));
       const allItems = carousel ? pageCarousel(code) : undefined;
+      const canStep = carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
       return { type: "video", site: "instagram", url: base, videoNumber: index, allItems,
+        allCount: canStep ? dotInfo.dots.length : undefined,
+        collectAll: canStep ? () => stepCarousel(carouselRoot, code, dotInfo.dots.length) : undefined,
+        postID: code,
+        hideOpenInNewTab: isReel,
         readFrame:playing ? frameReader(target, code, index) : undefined,
         thumbnail:videoArtwork("instagram", valid, "instagram_" + code + "_" + index) };
     }
-    const allItems = (slide || pageIndex || url.searchParams.has("img_index")) ? pageCarousel(match[2]) : undefined;
+    const allItems = carousel ? pageCarousel(match[2]) : undefined;
+    const canStep = carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
     return { type: "image", site: "instagram", url: target.currentSrc || target.src,
-      postID: match[2], imageNumber: index, allItems };
+      postID: match[2], imageNumber: index, allItems,
+      allCount: canStep ? dotInfo.dots.length : undefined,
+      collectAll: canStep ? () => stepCarousel(carouselRoot, match[2], dotInfo.dots.length) : undefined };
   }, active => {
     held = active;
     updateCursor();
