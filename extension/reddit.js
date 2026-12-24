@@ -156,9 +156,14 @@
     const url = videoLink(target);
     const covers = [];
     let title;
+    let postUrl;
     for (let node = target; node; node = parent(node)) {
       if (node.matches("shreddit-post")) {
         title = node.getAttribute("post-title");
+        const permalink = node.getAttribute("permalink");
+        if (permalink) {
+          try { postUrl = new URL(permalink, location.href).href; } catch {}
+        }
         if (node.querySelectorAll("shreddit-player, shreddit-player-2").length <= 1)
           covers.push(node.getAttribute("thumbnail"));
         break;
@@ -173,7 +178,8 @@
       }
     }
     return {
-      type: "video", url, thumbnail:videoArtwork("reddit", covers, title || "Reddit video"),
+      type: "video", site: "reddit", url, post: postUrl || location.href,
+      thumbnail:videoArtwork("reddit", covers, title || "Reddit video"),
       missing: "Could not find a Reddit video link in this player.",
       forViewer(show) {
         const file = playbackLink(target, url);
@@ -181,7 +187,7 @@
         if (/\/(?:DASH|CMAF)_\d+\.mp4/i.test(file)) {
           show("This direct stream may be silent. Use Download video for sound.");
         }
-        return { type: "video", url: file };
+        return { type: "video", site: "reddit", url: file, post: postUrl || location.href };
       }
     };
   });

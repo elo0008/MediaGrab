@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="referrer" content="no-referrer">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src https://*.cdninstagram.com https://*.fbcdn.net https://i.redd.it https://preview.redd.it https://cf.preview.redd.it https://pbs.twimg.com; media-src https://*.cdninstagram.com https://*.fbcdn.net https://video.twimg.com https://v.redd.it https://packaged-media.redd.it">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src https://*.cdninstagram.com https://*.fbcdn.net https://i.ytimg.com https://i.redd.it https://preview.redd.it https://cf.preview.redd.it https://pbs.twimg.com https://v.redd.it https://packaged-media.redd.it; media-src https://*.cdninstagram.com https://*.fbcdn.net https://video.twimg.com https://v.redd.it https://packaged-media.redd.it">
     <title>MediaGrab</title>
     <link rel="stylesheet" href="ui.css">
     <link rel="stylesheet" href="layout.css">
@@ -16,8 +16,11 @@
       .viewer-zoom button:hover{color:#fff;background:#282e3d}
       .viewer-btn{padding:6px 10px;border-radius:8px;background:#1c202b;border:1px solid #2a3040;color:#e2e8f0;font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:6px}
       .viewer-btn:hover{background:#252b39}
+      .viewer-error{max-width:420px;padding:24px;border-radius:16px;background:#151821;border:1px solid #232732;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;color:#e2e8f0}
+      .viewer-error p{color:#94a3b8;font-size:13px;line-height:1.5;margin:0}
+      .viewer-error a,.viewer-error button{display:inline-flex;align-items:center;gap:6px;padding:8px 14px;border-radius:9px;background:var(--accent);color:#fff;font-size:12px;font-weight:600;text-decoration:none}
       #stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;overflow:hidden;padding:24px;background-image:radial-gradient(#242936 1px,transparent 1px);background-size:16px 16px}
-      #stage>*{max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 24px 56px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.1);transition:transform .25s cubic-bezier(.22,1,.36,1)}
+      #stage>img,#stage>video{max-width:100%;max-height:100%;border-radius:12px;box-shadow:0 24px 56px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.1);transition:transform .25s cubic-bezier(.22,1,.36,1)}
     </style>
     <script src="ui.js" defer></script>
     <script src="viewer.js" defer></script>

@@ -178,9 +178,12 @@ function downloadState(id) {
   });
 }
 
-async function openViewer(type, url) {
+async function openViewer(type, url, post, audio) {
   const viewer = new URL(chrome.runtime.getURL("viewer.html"));
-  viewer.hash = new URLSearchParams({ type, url }).toString();
+  const params = new URLSearchParams({ type, url });
+  if (post) params.set("post", post);
+  if (audio === false) params.set("audio", "0");
+  viewer.hash = params.toString();
   await chrome.tabs.create({ url: viewer.href });
   return { opened: true };
 }
@@ -199,7 +202,7 @@ async function handleMedia(message, job) {
     if (reply.error) return reply;
     if (!imageCandidates(reply.url, "instagram").length || !new URL(reply.url).pathname.endsWith(".mp4"))
       return { error: "Instagram did not provide a direct MP4." };
-    return openViewer("video", reply.url);
+    return openViewer("video", reply.url, message.url, reply.audio);
   }
   if (message.site === "x" && message.type !== "image") {
     if (message.action !== "openMedia" || message.type !== "video") return { error: "Unsupported media." };
@@ -211,7 +214,15 @@ async function handleMedia(message, job) {
     const direct = new URL(reply.url);
     if (direct.origin !== "https://video.twimg.com" || direct.username || direct.password ||
         !/\.mp4$/i.test(direct.pathname)) return { error: "X did not provide a direct MP4." };
-    return openViewer("video", direct.href);
+    return openViewer("video", direct.href, message.url, reply.audio);
+  }
+  if (message.action === "openMedia" && message.type === "video" && message.site === "general") {
+    const url = new URL(message.url);
+    if (url.protocol !== "https:" || url.username || url.password || url.port ||
+        !/\.(mp4|webm|ogv|ogg|mov)$/i.test(url.pathname)) {
+      return { error: "This page did not provide a direct video file URL. Use Download video or open the original post." };
+    }
+    return openViewer("video", url.href, message.post || message.url);
   }
   if (message.action === "openMedia" && message.type === "video") {
     const url = new URL(message.url);
@@ -219,7 +230,8 @@ async function handleMedia(message, job) {
         url.username || url.password || !/^\/[a-z0-9]+\/.+\.mp4$/i.test(url.pathname)) {
       return { error: "Reddit did not provide a direct MP4 for this video." };
     }
-    return openViewer("video", url.href);
+    const hasAudio = !/\/(?:DASH|CMAF)_\d+\.mp4/i.test(url.pathname);
+    return openViewer("video", url.href, message.post, hasAudio);
   }
   let image;
   try {
@@ -234,7 +246,7 @@ async function handleMedia(message, job) {
   catch (error) { return {error:error.message}; }
   if (!image) return { error: message.artwork ? "Thumbnail unavailable." : "Could not load the original image or its preview." };
   if (message.action === "openMedia") {
-    return openViewer("image", image.url);
+    return openViewer("image", image.url, message.post);
   }
   let targetFormat = message.format;
   if (!targetFormat && message.action === "downloadImage") {

@@ -267,7 +267,7 @@ def resolve_x(url, number=None, media_id=None):
         result = run_yt([
             *yt, "--ignore-config", "--encoding", "utf-8", "--use-extractors", "twitter$",
             "--no-playlist", "--retries", "0", "--extractor-retries", "0",
-            "--dump-single-json", "-f", "b[ext=mp4][protocol=https]/bv*[ext=mp4][protocol=https]",
+            "--dump-single-json", "-f", "b[ext=mp4][protocol=https][acodec!=none][vcodec!=none]/b[ext=mp4][protocol=https]",
             "--", source,
         ], timeout=120)
         if result.returncode or re.search(r"HTTP Error (401|403|429)|login required", result.stderr, re.I):
@@ -294,7 +294,8 @@ def resolve_x(url, number=None, media_id=None):
         username = entry.get("uploader_id") or user
         if not re.fullmatch("[A-Za-z0-9_]{1,15}", username):
             return {"error": "Could not identify the X username."}
-        return {"url": direct, "name": f"{username}_{post}_{explicit or index + 1}"}
+        return {"url": direct, "name": f"{username}_{post}_{explicit or index + 1}",
+                "audio": entry.get("acodec") != "none"}
     except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError, TypeError):
         logging.exception("X extraction failed")
         return {"error": "Could not read X video details. See host.log."}
@@ -322,17 +323,20 @@ def resolve_instagram(url, number):
         if not yt:
             return {"error": "Install yt-dlp to open Instagram videos."}
         result = run_yt([*yt, "--ignore-config", "--encoding", "utf-8", *options,
-                         "--simulate", "-f", "b[protocol=https][ext=mp4]",
-                         "--print", "urls", "--", source], 120)
+                         "--dump-single-json", "-f", "b[protocol=https][ext=mp4][acodec!=none][vcodec!=none]/b[protocol=https][ext=mp4]",
+                         "--", source], 120)
         if result.returncode:
             logging.error("Instagram extraction failed: %s", result.stderr)
-            return {"error": result.stderr.strip() or "Could not read this Instagram video."}
-        direct = result.stdout.strip()
+            return {"error": download_reason(result.stderr or "Could not read this Instagram video.")}
+        data = json.loads(result.stdout)
+        entries = data.get("entries") if isinstance(data.get("entries"), list) else [data]
+        entry = entries[0] if entries and isinstance(entries[0], dict) else {}
+        direct = entry.get("url") or ""
         parsed = urlsplit(direct)
         if (parsed.scheme == "https" and parsed.path.endswith(".mp4") and
                 re.fullmatch(r"(?:[\w.-]+\.cdninstagram\.com|instagram\.[\w.-]+\.fbcdn\.net)", parsed.netloc)
                 and not any(ord(c) <= 32 for c in direct)):
-            return {"url": direct}
+            return {"url": direct, "audio": entry.get("acodec") != "none"}
         return {"error": "Instagram did not provide a direct MP4."}
     except (ValueError, OSError, subprocess.TimeoutExpired) as error:
         return {"error": str(error)}

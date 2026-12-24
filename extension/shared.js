@@ -366,6 +366,10 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       run:() => thumbnail ? perform(thumbnail, false, readFrame) :
         readFrame ? saveFrame(readFrame) : show("Thumbnail unavailable.")
     });
+    if (media.type === "video" && thumbnail) items.push({
+      symbol: "external", label: "Open thumbnail in new tab",
+      run: () => perform({ ...thumbnail, post: media.url }, true)
+    });
     items.push({
       symbol: "external", label: "Open in new tab",
       run() {
@@ -378,7 +382,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     });
     if (missing && media.type === "video") {
       items[0].symbol = "lock";
-      items[0].label = "Download video Â· Setup required";
+      items[0].label = "Download video · Setup required";
     }
     if (media.url) {
       if (media.type === "image") items.push({symbol:"copy", label:"Copy image", run:() => copy(data,"image")});
@@ -387,6 +391,6 @@ function installMediaMenu(resolveMedia, onHeldChange) {
         symbol:"clock", label:"Copy timestamped URL", run:() => copy(data,"time")
       });
     }
-    showMenu(x, y, media.site === "general" ? items.filter(item => item.symbol !== "external") : items);
+    showMenu(x, y, items);
   }, true);
 }
