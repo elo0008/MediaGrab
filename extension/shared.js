@@ -485,7 +485,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
           let collected;
           try { collected = await collectAll(); } catch {}
           pending = false;
-          if (!Array.isArray(collected) || collected.length !== count) {
+          if (!Array.isArray(collected) || collected.length < 2) {
             return show("Could not collect all slides. Try again or download slides individually.");
           }
           return performAll(collected, zipName);

@@ -306,7 +306,8 @@
     if (!Number.isInteger(index) || index < 1 || index > 20) return;
     const base = "https://www.instagram.com" + url.pathname;
     const carouselRoot = (dialog && dialog.querySelector("article")) || article || dialog || scope;
-    const dotInfo = carouselDots(carouselRoot);
+    const isPopupCarousel = Boolean(dialog);
+    const dotInfo = isPopupCarousel ? undefined : carouselDots(carouselRoot);
     const isGridCarouselTile = Boolean(
       link && !dialog && !article &&
       link.querySelector('svg[aria-label="Carousel"], svg[aria-label="Sidecar"]')
@@ -337,25 +338,28 @@
         return src.protocol === "https:" && cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
       });
       const isReel = match[1] === "reel" || match[1] === "reels" || Boolean(link?.querySelector('svg[aria-label="Clip"]'));
-      const allItems = carousel ? pageCarousel(code) : undefined;
-      const canStep = carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
+      const popupHasDots = isPopupCarousel && Boolean(carouselDots(carouselRoot));
+      const allItems = (!isPopupCarousel && carousel) ? pageCarousel(code) : undefined;
+      const canStep = !isPopupCarousel && carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
       return { type: "video", site: "instagram", url: base, videoNumber: index, allItems,
         allCount: canStep ? dotInfo.dots.length : undefined,
         collectAll: canStep ? () => stepCarousel(carouselRoot, code, dotInfo.dots.length) : undefined,
-        openPostToDownloadAll: isGridCarouselTile && !allItems,
+        openPostToDownloadAll: (isGridCarouselTile && !allItems) || (popupHasDots && !isReel),
+        postURL: base,
         postID: code,
         hideOpenInNewTab: isReel,
         readFrame:playing ? frameReader(target, code, index) : undefined,
         thumbnail:videoArtwork("instagram", valid, "instagram_" + code + "_" + index) };
     }
-    const allItems = carousel ? pageCarousel(match[2]) : undefined;
-    const canStep = carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
+    const popupHasDots = isPopupCarousel && Boolean(carouselDots(carouselRoot));
+    const allItems = (!isPopupCarousel && carousel) ? pageCarousel(match[2]) : undefined;
+    const canStep = !isPopupCarousel && carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
     return { type: "image", site: "instagram", url: target.currentSrc || target.src,
       postURL: base,
       postID: match[2], imageNumber: index, allItems,
       allCount: canStep ? dotInfo.dots.length : undefined,
       collectAll: canStep ? () => stepCarousel(carouselRoot, match[2], dotInfo.dots.length) : undefined,
-      openPostToDownloadAll: isGridCarouselTile && !allItems };
+      openPostToDownloadAll: (isGridCarouselTile && !allItems) || popupHasDots };
   }, active => {
     held = active;
     updateCursor();
