@@ -98,7 +98,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       return event.clientX >= box.left && event.clientX < box.right &&
         event.clientY >= box.top && event.clientY < box.bottom;
     });
-    closeMenu();
+    if (!item?.stayOpen) closeMenu();
     item?.run();
   }
   for (const name of ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "auxclick"]) {
@@ -262,9 +262,9 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     menu.style.setProperty("top", Math.max(6, Math.min(y, innerHeight - menu.offsetHeight - 6)) + "px", "important");
   }
 
-  function control(label, run, cls, symbol) {
+  function control(label, run, cls, symbol, stayOpen = false) {
     const node = button(label, null, cls, symbol);
-    menuItems.push({button:node, run});
+    menuItems.push({button:node, run, stayOpen});
     return node;
   }
 
@@ -276,11 +276,20 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     const key = "formats_" + media.type;
     const panel = surface("panel");
     menu = panel.host;
-    const closeLoading = control("", closeMenu, "ghost", "x");
-    closeLoading.setAttribute("aria-label", "Close");
+    const closeBtn = control("", closeMenu, "ghost", "x");
+    closeBtn.setAttribute("aria-label", "Close");
+    closeBtn.title = "Close";
+    const header = el("header", "", el("h2", "", "More Formats & Quality"), closeBtn);
     const loadingBody = el("div", "row pad", icon("spinner"), el("span", "", "Loading formats..."));
-    panel.box.replaceChildren(el("header", "", el("h2", "", "More Formats & Quality"), closeLoading), loadingBody);
+    const contentBody = el("div", "stack pad");
+    contentBody.hidden = true;
+    const footer = el("div", "pad");
+    footer.hidden = true;
+    footer.style.cssText = "background:var(--bg-surface-subtle);border-top:1px solid var(--border-subtle);padding:12px 16px 16px";
+    // Build the panel shell once so the open animation only plays on open.
+    panel.box.replaceChildren(header, loadingBody, contentBody, footer);
     place(x, y);
+
     const video = media.type === "video";
     const formats = video ? ["mp4","webm","mkv","mp3","m4a","wav"] : ["original","jpg","png","webp"];
     if (media.thumbnail) formats.push("thumbnail-jpg","thumbnail-png","thumbnail-webp");
@@ -299,42 +308,57 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     const defaultHeight = resMap[prefs?.resolution] ?? 0;
     let format = formats.includes(last?.format) ? last.format : (formats.includes(defaultFmt) ? defaultFmt : formats[0]);
     let height = heights.includes(last?.height) ? last.height : (heights.includes(defaultHeight) ? defaultHeight : 0);
-    function draw() {
-      menu = panel.host;
-      document.documentElement.append(menu);
-      menuItems = [];
-      const body = el("div","stack pad");
-      function choices(label, values, selected, describe, select) {
-        const grid = el("div","grid");
-        for (const value of values) {
-          const node = control(describe(value), () => { select(value); draw(); });
-          node.setAttribute("aria-pressed", value === selected);
-          grid.append(node);
-        }
-        body.append(el("h3","",label), grid);
-      }
-      choices("Format", formats, format, v => v.replace("thumbnail-", "Thumb ").toUpperCase(), v => format = v);
-      if (["mp4","webm","mkv"].includes(format)) {
-        choices("Resolution limit", heights, height, n => n ? "Up to " + n + "p" : "Best", n => height = n);
-      }
-      const closeBtn = control("", closeMenu, "ghost", "x");
-      closeBtn.setAttribute("aria-label", "Close");
-      closeBtn.title = "Close";
-      const footer = el("div", "pad", control("Download", () => {
-        chrome.storage.local.set({[key]:{format,height}}).catch(() => {});
-        const {forViewer, thumbnail, readFrame, ...data} = media;
-        if (format.startsWith("thumbnail-")) perform({...thumbnail,format:format.slice(10)},false,readFrame);
-        else perform({...data,format,height},false);
-      }, "primary full", "download"));
-      footer.style.cssText = "background:var(--bg-surface-subtle);border-top:1px solid var(--border-subtle);padding:12px 16px 16px";
-      panel.box.replaceChildren(
-        el("header", "", el("h2", "", "More Formats & Quality"), closeBtn),
-        body,
-        footer
-      );
-      place(x,y);
+
+    const formatButtons = [];
+    const formatGrid = el("div", "grid");
+    for (const value of formats) {
+      const node = control(value.replace("thumbnail-", "Thumb ").toUpperCase(), () => {
+        format = value;
+        updateSelection();
+      }, "", undefined, true);
+      formatButtons.push([value, node]);
+      formatGrid.append(node);
     }
-    draw();
+    contentBody.append(el("h3", "", "Format"), formatGrid);
+
+    const resolutionSection = el("div", "stack");
+    const resolutionButtons = [];
+    const resolutionGrid = el("div", "grid");
+    for (const value of heights) {
+      const node = control(value ? "Up to " + value + "p" : "Best", () => {
+        height = value;
+        updateSelection();
+      }, "", undefined, true);
+      resolutionButtons.push([value, node]);
+      resolutionGrid.append(node);
+    }
+    resolutionSection.append(el("h3", "", "Resolution limit"), resolutionGrid);
+    contentBody.append(resolutionSection);
+
+    const downloadBtn = control("Download", () => {
+      chrome.storage.local.set({[key]:{format,height}}).catch(() => {});
+      const {forViewer, thumbnail, readFrame, ...data} = media;
+      if (format.startsWith("thumbnail-")) perform({...thumbnail,format:format.slice(10)},false,readFrame);
+      else perform({...data,format,height},false);
+    }, "primary full", "download");
+    footer.append(downloadBtn);
+
+    function updateSelection() {
+      for (const [value, node] of formatButtons) {
+        node.setAttribute("aria-pressed", String(value === format));
+      }
+      for (const [value, node] of resolutionButtons) {
+        node.setAttribute("aria-pressed", String(value === height));
+      }
+      resolutionSection.hidden = !["mp4","webm","mkv"].includes(format);
+    }
+
+    updateSelection();
+    loadingBody.hidden = true;
+    contentBody.hidden = false;
+    footer.hidden = false;
+    // Clamp once after content is revealed; keep position stable on subsequent selections.
+    place(x, y);
   }
 
   function showMenu(x, y, items) {

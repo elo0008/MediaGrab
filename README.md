@@ -103,7 +103,7 @@ media stays in its save folder.
 ## Help and licensing
 
 Use the flag button in the popup header or [Report a problem or request a site](https://github.com/elo0008/MediaGrab/issues)
-· [Buy me a coffee](https://buymeacoffee.com/elo_000.8)
+· [Buy me a coffee](https://elo0008.github.io/MediaGrab/support/)
 · [Build instructions](packaging/BUILD.md)
 
 MediaGrab's own code uses the [MIT license](LICENSE). Inter uses its
