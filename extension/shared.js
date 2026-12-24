@@ -370,9 +370,12 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       symbol: "external", label: "Open thumbnail in new tab",
       run: () => perform({ ...thumbnail, post: media.url }, true)
     });
+    const openUnavailable = media.site === "general" && media.type === "video" && media.direct === false;
     items.push({
-      symbol: "external", label: "Open in new tab",
+      symbol: "external",
+      label: openUnavailable ? "Open in new tab · Unavailable" : "Open in new tab",
       run() {
+        if (openUnavailable) return show("No direct video file URL is available for this stream.");
         const selected = forViewer ? forViewer(show) : data;
         if (selected) perform(selected, true);
       }

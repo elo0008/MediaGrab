@@ -31,7 +31,7 @@
         covers.push(document.querySelector('meta[property="og:image"]')?.content);
       }
       return {type:"video",site:"general",url:stream ? location.href : direct,
-        post:location.href,thumbnail:videoArtwork("general", covers)};
+        direct:!stream,post:location.href,thumbnail:videoArtwork("general", covers)};
     }
 
     let url = web(img?.currentSrc || img?.src);

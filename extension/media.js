@@ -218,11 +218,12 @@ async function handleMedia(message, job) {
   }
   if (message.action === "openMedia" && message.type === "video" && message.site === "general") {
     const url = new URL(message.url);
-    if (url.protocol !== "https:" || url.username || url.password || url.port ||
-        !/\.(mp4|webm|ogv|ogg|mov)$/i.test(url.pathname)) {
-      return { error: "This page did not provide a direct video file URL. Use Download video or open the original post." };
+    if (!["https:", "http:"].includes(url.protocol) || url.username || url.password ||
+        /\.(m3u8|mpd)([?#]|$)/i.test(url.pathname + url.search)) {
+      return { error: "No direct video file URL is available for this stream." };
     }
-    return openViewer("video", url.href, message.post || message.url);
+    await chrome.tabs.create({ url: url.href });
+    return { opened: true };
   }
   if (message.action === "openMedia" && message.type === "video") {
     const url = new URL(message.url);
