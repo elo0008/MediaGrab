@@ -305,9 +305,13 @@
       Number(url.searchParams.get("img_index") || pageIndex || 1);
     if (!Number.isInteger(index) || index < 1 || index > 20) return;
     const base = "https://www.instagram.com" + url.pathname;
-    const carouselRoot = article || dialog || scope;
+    const carouselRoot = (dialog && dialog.querySelector("article")) || article || dialog || scope;
     const dotInfo = carouselDots(carouselRoot);
-    const carousel = Boolean(slide || pageIndex || url.searchParams.has("img_index") || dotInfo);
+    const isGridCarouselTile = Boolean(
+      link && !dialog && !article &&
+      link.querySelector('svg[aria-label="Carousel"], svg[aria-label="Sidecar"]')
+    );
+    const carousel = Boolean(slide || pageIndex || url.searchParams.has("img_index") || dotInfo || isGridCarouselTile);
     if (target instanceof HTMLVideoElement || match[1] !== "p" || link?.querySelector('svg[aria-label="Clip"]')) {
       const code = match[2];
       const playing = target instanceof HTMLVideoElement;
@@ -338,6 +342,7 @@
       return { type: "video", site: "instagram", url: base, videoNumber: index, allItems,
         allCount: canStep ? dotInfo.dots.length : undefined,
         collectAll: canStep ? () => stepCarousel(carouselRoot, code, dotInfo.dots.length) : undefined,
+        openPostToDownloadAll: isGridCarouselTile && !allItems,
         postID: code,
         hideOpenInNewTab: isReel,
         readFrame:playing ? frameReader(target, code, index) : undefined,
@@ -346,9 +351,11 @@
     const allItems = carousel ? pageCarousel(match[2]) : undefined;
     const canStep = carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
     return { type: "image", site: "instagram", url: target.currentSrc || target.src,
+      postURL: base,
       postID: match[2], imageNumber: index, allItems,
       allCount: canStep ? dotInfo.dots.length : undefined,
-      collectAll: canStep ? () => stepCarousel(carouselRoot, match[2], dotInfo.dots.length) : undefined };
+      collectAll: canStep ? () => stepCarousel(carouselRoot, match[2], dotInfo.dots.length) : undefined,
+      openPostToDownloadAll: isGridCarouselTile && !allItems };
   }, active => {
     held = active;
     updateCursor();

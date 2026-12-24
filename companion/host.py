@@ -10,6 +10,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import zipfile
 from importlib.util import find_spec
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -431,15 +432,15 @@ def download_reason(detail):
     return "Download failed. See companion/host.log for the full error."
 
 
-def safe_post_folder(name):
-    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", str(name or "post"))
-    stem = re.sub(r"\s+", " ", stem).strip().lstrip(". ")[:60].rstrip(". ")
+def safe_zip_stem(name):
+    stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", str(name or "MediaGrab_post"))
+    stem = re.sub(r"\s+", " ", stem).strip().lstrip(". ")[:80].rstrip(". ")
     if not stem or os.path.isreserved(stem):
-        stem = "post"
+        stem = "MediaGrab_post"
     return stem
 
 
-def download(url, number=None, media_id=None, fmt="best", height=0, subfolder="", batch_folder=None, batch_index=None):
+def download(url, number=None, media_id=None, fmt="best", height=0, subfolder="", target_dir=None):
     if (not isinstance(fmt, str) or fmt not in {"best", *VIDEO_CODECS, *AUDIO_CODECS}
             or type(height) is not int or height not in (0, 144, 240, 360, 480, 720, 1080, 1440, 2160)):
         return {"error": "Unsupported format or resolution."}
@@ -497,10 +498,7 @@ def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""
             logging.exception("Unexpected Reddit response")
             return {"error": "Could not read the Reddit post."}
     try:
-        folder = destination(subfolder)
-        if batch_folder and isinstance(batch_folder, str):
-            safe_batch = safe_post_folder(batch_folder)
-            folder = (folder / "MediaGrab" / safe_batch).resolve()
+        folder = Path(target_dir).resolve() if target_dir else destination(subfolder)
         folder.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".media-grabber-", dir=folder) as staging:
             result = run_yt([
@@ -534,8 +532,6 @@ def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""
                         return {"error": "Cancelled"}
                     if not src:
                         return {"error": "Could not convert the file. Check that the source has the requested track."}
-                if isinstance(batch_index, int) and 1 <= batch_index <= 999:
-                    name = f"{batch_index:02d}{src.suffix or '.mp4'}"
                 dest = folder / name
                 counter = 0
                 while True:
@@ -562,6 +558,113 @@ def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""
         return {"error": "Could not run yt-dlp or save the video. See host.log for details."}
 
 
+def fetch_zip_item(item, idx, zip_stem, staging_path, subfolder):
+    item_url = item.get("url")
+    item_type = item.get("type")
+    if not isinstance(item_url, str):
+        return None, None
+    try:
+        public_media.check_url(item_url)
+    except (ValueError, PermissionError, OSError):
+        logging.warning("Skipping blocked/invalid URL in downloadAll item %d", idx)
+        return None, None
+    if item_type == "image":
+        import base64
+        chunks = []
+        mime_holder = {}
+        def sink(msg):
+            if "chunk" in msg:
+                chunks.append(base64.b64decode(msg["chunk"]))
+            if "mime" in msg:
+                mime_holder["mime"] = msg["mime"]
+        res = public_media.image(item_url, sink)
+        if res.get("error") or not chunks:
+            return None, None
+        mime = mime_holder.get("mime", "image/jpeg")
+        ext = "jpg" if mime == "image/jpeg" else mime.split("/")[-1].split(";")[0]
+        if not re.fullmatch(r"[a-z0-9]{2,5}", ext):
+            ext = "jpg"
+        return f"{idx:02d}_{zip_stem}.{ext}", b"".join(chunks)
+    if item_type == "video":
+        res = download(
+            item_url,
+            item.get("videoNumber"),
+            item.get("mediaId"),
+            "best",
+            0,
+            subfolder,
+            target_dir=staging_path,
+        )
+        file_path = res.get("path")
+        if file_path and Path(file_path).is_file():
+            src = Path(file_path).resolve()
+            if src.parent == staging_path:
+                data = src.read_bytes()
+                src.unlink(missing_ok=True)
+                return f"{idx:02d}_{zip_stem}{src.suffix or '.mp4'}", data
+    return None, None
+
+
+def download_all(items, name="MediaGrab_post", subfolder="", allow_incomplete=False):
+    if not isinstance(items, list) or not (2 <= len(items) <= 50):
+        return {"error": "Expected between 2 and 50 items to zip."}
+    folder = destination(subfolder)
+    folder.mkdir(parents=True, exist_ok=True)
+    zip_stem = safe_zip_stem(name)
+    total = len(items)
+    collected = {}
+    missing = []
+    with tempfile.TemporaryDirectory(prefix=".media-grabber-zip-", dir=folder) as staging:
+        staging_path = Path(staging).resolve()
+        for idx, item in enumerate(items, start=1):
+            if cancelled.is_set():
+                return {"error": "Cancelled"}
+            if report_progress:
+                pct = int(((idx - 1) / total) * 100)
+                send({"progress": f"Downloading {idx} of {total} ({pct}%)..."})
+            if not isinstance(item, dict):
+                missing.append(idx)
+                continue
+            entry_name, data = None, None
+            for attempt in range(2):
+                if cancelled.is_set():
+                    return {"error": "Cancelled"}
+                try:
+                    entry_name, data = fetch_zip_item(item, idx, zip_stem, staging_path, subfolder)
+                except Exception:
+                    logging.exception("downloadAll item %d attempt %d failed", idx, attempt + 1)
+                if entry_name and data:
+                    break
+                if attempt == 0:
+                    time.sleep(0.5)
+            if entry_name and data:
+                collected[idx] = (entry_name, data)
+            else:
+                missing.append(idx)
+
+        included = len(collected)
+        if included == 0:
+            return {"error": "No items could be saved.", "missing": missing, "included": 0, "total": total}
+        if missing and not allow_incomplete:
+            return {"incomplete": True, "included": included, "total": total, "missing": missing}
+
+        zip_tmp = staging_path / (zip_stem + ".zip")
+        with zipfile.ZipFile(zip_tmp, "w", compression=zipfile.ZIP_STORED) as archive:
+            for idx in sorted(collected):
+                entry_name, data = collected[idx]
+                archive.writestr(entry_name, data)
+        dest_stem = f"{zip_stem} ({included} of {total})" if missing else zip_stem
+        dest = folder / (dest_stem + ".zip")
+        counter = 0
+        while True:
+            try:
+                zip_tmp.rename(dest)
+                return {"path": str(dest), "included": included, "total": total, "missing": missing}
+            except FileExistsError:
+                counter += 1
+                dest = folder / f"{dest_stem} ({counter}).zip"
+
+
 def main():
     if os.name == "nt":
         import msvcrt
@@ -585,12 +688,22 @@ def main():
         except Exception:
             logging.exception("Skipped yt-dlp update")
         reply = {}
+    elif isinstance(request, dict) and request.get("action") == "downloadAll":
+        report_progress = True
+        threading.Thread(target=listen, daemon=True).start()
+        reply = download_all(
+            request.get("items"),
+            request.get("name", "MediaGrab_post"),
+            request.get("folder", ""),
+            bool(request.get("allowIncomplete", False)),
+        )
+        if cancelled.is_set() and "path" not in reply:
+            reply = {"error": "Cancelled"}
     elif isinstance(request, dict) and request.get("action") == "download":
         report_progress = True
         threading.Thread(target=listen, daemon=True).start()
         reply = download(request.get("url"), request.get("videoNumber"), request.get("mediaId"),
-                         request.get("format", "best"), request.get("height", 0), request.get("folder", ""),
-                         request.get("batchFolder"), request.get("batchIndex"))
+                         request.get("format", "best"), request.get("height", 0), request.get("folder", ""))
         if cancelled.is_set() and "path" not in reply:
             reply = {"error": "Cancelled"}
     elif isinstance(request, dict) and request.get("action") == "publicImage":

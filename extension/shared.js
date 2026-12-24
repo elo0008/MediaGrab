@@ -374,43 +374,71 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     place(x,y);
   }
 
-  async function performAll(items, postFolder) {
+  function showIncomplete(missing, included, total, onRetry, onSaveIncomplete) {
+    const current = notice?.host.isConnected ? notice : surface("toast stack");
+    notice = current;
+    const { host, box } = current;
+    clearTimeout(current.timer);
+    current.running = false;
+    host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important";
+    box.style.borderColor = "var(--warning-border)";
+    box.setAttribute("role", "status");
+    const listText = missing.slice(0, 10).join(", ") + (missing.length > 10 ? ", ..." : "");
+    const label = el("p", "small", `Missing item(s): ${listText} (${included} of ${total} ready)`);
+    const close = button("", () => host.remove(), "ghost toast-action", "x");
+    close.setAttribute("aria-label", "Dismiss");
+    const header = el("div", "row",
+      el("span", "badge", icon("alert")),
+      el("div", "grow", el("h3", "", `Incomplete (${included} of ${total})`), label),
+      close
+    );
+    const actions = el("div", "row",
+      button("Retry", () => { host.remove(); onRetry(); }, "primary grow"),
+      button(`Save incomplete ZIP (${included} of ${total})`, () => { host.remove(); onSaveIncomplete(); }, "grow")
+    );
+    actions.style.gap = "8px";
+    box.replaceChildren(header, actions);
+  }
+
+  async function performAll(items, postName, allowIncomplete = false) {
     if (pending || !Array.isArray(items) || items.length < 2) return;
     pending = true;
     cancelBatch = false;
     const total = items.length;
-    let saved = 0;
-    let lastFile = null;
-    let locationNote = "";
-    const batchFolder = String(postFolder || "post").replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().slice(0, 60) || "post";
-    show(`Saving 1 of ${total} (0%)...`);
-    for (let i = 0; i < total; i++) {
-      if (cancelBatch) break;
-      const item = items[i];
-      show(`Saving ${i + 1} of ${total} (${Math.round((i / total) * 100)}%)...`);
-      if (item.type === "video" && missing) continue;
-      try {
-        const action = item.type === "image" ? "downloadImage" : "download";
-        const reply = await chrome.runtime.sendMessage({
-          action, ...item, batchFolder, batchIndex: i + 1
-        });
-        if (reply?.saved) {
-          saved++;
-          if (reply.file) lastFile = reply.file;
-          if (reply.locationNote) locationNote = reply.locationNote;
-        } else if (reply?.error) {
-          console.error("MediaGrab batch item failed:", i + 1, reply.error);
-          if (reply.error.includes("companion is not installed")) missing = true;
-        }
-      } catch (error) {
-        console.error("MediaGrab batch item error:", i + 1, error);
+    show(`Preparing ZIP (0 of ${total})...`);
+    let result = "Could not create ZIP.";
+    let file;
+    try {
+      const reply = await chrome.runtime.sendMessage({
+        action: "downloadAll",
+        items,
+        name: postName || "MediaGrab_post",
+        allowIncomplete,
+      });
+      if (reply?.incomplete) {
+        pending = false;
+        showIncomplete(
+          reply.missing || [],
+          reply.included || 0,
+          reply.total || total,
+          () => performAll(items, postName, false),
+          () => performAll(items, postName, true)
+        );
+        return;
       }
+      if (reply?.saved) {
+        file = reply.file;
+        result = `${reply.included} of ${reply.total} saved`;
+      } else {
+        result = reply?.error || result;
+        console.error("MediaGrab downloadAll failed:", result);
+      }
+    } catch (error) {
+      console.error("MediaGrab downloadAll error:", error);
+      result = "Could not reach MediaGrab. Refresh this page and try again.";
     }
     pending = false;
-    const summary = cancelBatch
-      ? `Cancelled · ${saved} of ${total} saved`
-      : `${saved} of ${total} saved` + (locationNote ? ` · ${locationNote}` : "");
-    show(summary, lastFile, !lastFile && !cancelBatch ? () => performAll(items, postFolder) : null);
+    show(result, file, !file && !cancelBatch && result !== "Cancelled" ? () => performAll(items, postName, false) : null);
   }
 
   window.addEventListener("contextmenu", event => {
@@ -426,8 +454,15 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const x = event.clientX, y = event.clientY;
-    const { forViewer, thumbnail, readFrame, allItems, allCount, collectAll, ...data } = media;
+    const { forViewer, thumbnail, readFrame, allItems, allCount, collectAll, openPostToDownloadAll, postURL, ...data } = media;
     const items = [{ symbol: "download", label: "Download " + media.type, run: () => perform(data, false) }];
+    if (openPostToDownloadAll && (postURL || media.url)) {
+      items.push({
+        symbol: "external",
+        label: "Open post to download all",
+        run: () => window.open(postURL || media.url, "_blank", "noopener,noreferrer")
+      });
+    }
     const count = (Array.isArray(allItems) && allItems.length >= 2) ? allItems.length
       : (Number.isInteger(allCount) && allCount >= 2 && typeof collectAll === "function") ? allCount : 0;
     if (count >= 2) {
