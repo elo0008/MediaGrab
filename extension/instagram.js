@@ -1,6 +1,6 @@
 (() => {
   const post = /^\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)\/?$/;
-  const cdn = /^(?:[\w.-]+\.cdninstagram\.com|instagram\.[\w.-]+\.fbcdn\.net)$/;
+  const cdn = /^(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)$/;
 
   function atPointer(node, event) {
     const rect = node.getBoundingClientRect();
@@ -31,6 +31,50 @@
     }
     return candidates.filter(c => c?.url).sort((a,b) => b.width*b.height - a.width*a.height)
       .map(c => c.url);
+  }
+
+  // Read the full carousel_media array from Instagram's public page JSON payload.
+  // Return undefined unless all slides are present so we never mislabel a partial list as "all".
+  function pageCarousel(code) {
+    for (const script of document.querySelectorAll('script[type="application/json"]')) {
+      const text = script.textContent;
+      if (!text.includes(code) || !text.includes("carousel_media")) continue;
+      let found;
+      try {
+        JSON.parse(text, (_, item) => {
+          if (found || item?.code !== code || !Array.isArray(item.carousel_media) || item.carousel_media.length < 2) return item;
+          const items = [];
+          const seen = new Set();
+          for (let i = 0; i < item.carousel_media.length; i++) {
+            const slide = item.carousel_media[i];
+            if (!slide) continue;
+            if (slide.media_type === 2) {
+              const key = "v:" + (slide.id || slide.pk || i);
+              if (seen.has(key)) continue;
+              seen.add(key);
+              items.push({ type: "video", site: "instagram", url: "https://www.instagram.com/p/" + code + "/", videoNumber: i + 1 });
+            } else if (Array.isArray(slide.image_versions2?.candidates)) {
+              const best = slide.image_versions2.candidates
+                .filter(c => {
+                  try {
+                    const u = new URL(c?.url);
+                    return u.protocol === "https:" && cdn.test(u.hostname);
+                  } catch { return false; }
+                })
+                .sort((a, b) => (b.width * b.height) - (a.width * a.height))[0];
+              if (!best) continue;
+              const key = "i:" + new URL(best.url).pathname;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              items.push({ type: "image", site: "instagram", url: best.url, postID: code, imageNumber: i + 1 });
+            }
+          }
+          if (items.length === item.carousel_media.length && items.length >= 2) found = items;
+          return item;
+        });
+      } catch {}
+      if (found) return found;
+    }
   }
 
   function frameReader(video, code, index) {
@@ -163,12 +207,14 @@
         const src = new URL(value);
         return src.protocol === "https:" && cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
       });
-      return { type: "video", site: "instagram", url: base, videoNumber: index,
+      const allItems = carousel ? pageCarousel(code) : undefined;
+      return { type: "video", site: "instagram", url: base, videoNumber: index, allItems,
         readFrame:playing ? frameReader(target, code, index) : undefined,
         thumbnail:videoArtwork("instagram", valid, "instagram_" + code + "_" + index) };
     }
+    const allItems = (slide || pageIndex || url.searchParams.has("img_index")) ? pageCarousel(match[2]) : undefined;
     return { type: "image", site: "instagram", url: target.currentSrc || target.src,
-      postID: match[2], imageNumber: index };
+      postID: match[2], imageNumber: index, allItems };
   }, active => {
     held = active;
     updateCursor();

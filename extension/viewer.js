@@ -8,7 +8,7 @@ function safePostUrl(raw) {
   return null;
 }
 
-function showError(message, postUrl) {
+function showError(message, postUrl, directUrl) {
   const stage = document.querySelector("#stage");
   const card = document.createElement("div");
   card.className = "viewer-error";
@@ -22,15 +22,31 @@ function showError(message, postUrl) {
   const text = document.createElement("p");
   text.textContent = message;
   card.append(badge, title, text);
-  if (postUrl) {
-    const btn = document.createElement("button");
-    btn.type = "button";
-    btn.append(UI.icon("external"), document.createTextNode("Open original post"));
-    btn.onclick = () => {
-      if (chrome?.tabs?.create) chrome.tabs.create({ url: postUrl });
-      else window.open(postUrl, "_blank", "noopener,noreferrer");
-    };
-    card.append(btn);
+  if (directUrl || postUrl) {
+    const actions = document.createElement("div");
+    actions.style.cssText = "display:flex;flex-wrap:wrap;justify-content:center;gap:8px";
+    if (directUrl) {
+      const openFile = document.createElement("button");
+      openFile.type = "button";
+      openFile.append(UI.icon("external"), document.createTextNode("Open video file"));
+      openFile.onclick = () => {
+        if (chrome?.tabs?.create) chrome.tabs.create({ url: directUrl });
+        else window.open(directUrl, "_blank", "noopener,noreferrer");
+      };
+      actions.append(openFile);
+    }
+    if (postUrl) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      if (directUrl) btn.style.cssText = "background:#1c202b;border:1px solid #2a3040;color:#e2e8f0";
+      btn.append(UI.icon("external"), document.createTextNode("Open original post"));
+      btn.onclick = () => {
+        if (chrome?.tabs?.create) chrome.tabs.create({ url: postUrl });
+        else window.open(postUrl, "_blank", "noopener,noreferrer");
+      };
+      actions.append(btn);
+    }
+    card.append(actions);
   }
   stage.replaceChildren(card);
 }
@@ -45,7 +61,7 @@ function showMedia() {
   const allowed = video
     ? ["v.redd.it", "packaged-media.redd.it", "video.twimg.com"]
     : ["i.ytimg.com", "i.redd.it", "preview.redd.it", "cf.preview.redd.it", "pbs.twimg.com", "v.redd.it", "packaged-media.redd.it"];
-  const instagram = /^(?:[\w.-]+\.cdninstagram\.com|instagram\.[\w.-]+\.fbcdn\.net)$/.test(url.hostname);
+  const instagram = /^(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)$/.test(url.hostname);
   if ((!video && type !== "image") || url.protocol !== "https:" ||
       url.username || url.password || url.port || (!instagram && !allowed.includes(url.hostname)) ||
       (url.hostname === "pbs.twimg.com" && !/^\/(?:media|ext_tw_video_thumb|amplify_video_thumb|tweet_video_thumb)\/[\w-]+(?:\.\w+)?/.test(url.pathname)) ||
@@ -100,7 +116,13 @@ function showMedia() {
     } catch { info.textContent = "Could not download this file."; info.hidden = false; }
   };
   media.addEventListener("error", () => {
-    showError("This media could not load or its link has expired. Open the original post for a fresh link.", postUrl);
+    console.error("MediaGrab viewer error", { code: media.error?.code, message: media.error?.message, host: url.hostname });
+    const detail = media.error?.code ? ` (error code ${media.error.code})` : "";
+    showError(
+      `This media could not load or its link has expired${detail}. Open the original post for a fresh link.`,
+      postUrl,
+      video ? url.href : null
+    );
   });
   stage.replaceChildren(media);
   media.src = url.href;

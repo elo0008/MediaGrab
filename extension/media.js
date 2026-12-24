@@ -6,7 +6,7 @@ function imageCandidates(value, site) {
   }
   if (site === "instagram") {
     if (url.protocol !== "https:" || url.username || url.password || url.port ||
-        !/^(?:[\w.-]+\.cdninstagram\.com|instagram\.[\w.-]+\.fbcdn\.net)$/.test(url.hostname)) return [];
+        !/^(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)$/.test(url.hostname)) return [];
     return [url.href];
   }
   if (site === "youtube") {

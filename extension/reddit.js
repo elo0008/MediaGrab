@@ -152,7 +152,33 @@
     const target = mediaAt(event);
     if (!target) return;
     const image = imageInfo(target);
-    if (image) return image;
+    if (image) {
+      let postNode;
+      for (let node = target; node; node = parent(node)) {
+        if (node.matches("shreddit-post")) { postNode = node; break; }
+      }
+      const gallery = postNode?.querySelector("gallery-carousel");
+      if (gallery) {
+        const slides = [...gallery.querySelectorAll("li")];
+        const items = [];
+        const seen = new Set();
+        const baseTitle = postNode.getAttribute("post-title")?.trim() || image.title || "Reddit gallery";
+        for (let i = 0; i < slides.length; i++) {
+          const img = [...slides[i].querySelectorAll("img")].find(el => {
+            const src = el.currentSrc || el.src;
+            return /^https:\/\/(?:i|preview|cf\.preview)\.redd\.it\//i.test(src) && !el.matches('[role="presentation"]');
+          });
+          if (!img) continue;
+          const src = img.currentSrc || img.src;
+          const id = decodeURIComponent(new URL(src).pathname.split("/").pop()).match(/(?:^|-v\d+-)([a-z0-9]+)\.(?:jpe?g|png|gif|webp|avif)$/i)?.[1] || src;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          items.push({ type: "image", site: "reddit", url: src, title: `${baseTitle} (${i + 1})` });
+        }
+        if (slides.length >= 2 && items.length === slides.length) image.allItems = items;
+      }
+      return image;
+    }
     const url = videoLink(target);
     const covers = [];
     let title;

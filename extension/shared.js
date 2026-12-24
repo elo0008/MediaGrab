@@ -110,6 +110,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     if (pending && message.action === "downloadStatus") show(message.state.text);
   });
 
+  let cancelBatch = false;
   function show(text, file, retry, retryLabel = 'Retry') {
     if (pending && notice?.host.isConnected && notice.running) {
       notice.label.textContent = text;
@@ -133,7 +134,10 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     const symbol = pending ? "download" : file ? "check" : retry ? "alert" : "link";
     const row = el("div", "row", el("span", "badge " + (file ? "success" : retry ? "danger" : ""), icon(symbol)),
       el("div", "grow", el("h3", "", title), label));
-    if (pending) row.append(button("Cancel", () => chrome.runtime.sendMessage({ action:"cancel" }), "danger"));
+    if (pending) row.append(button("Cancel", () => {
+      cancelBatch = true;
+      chrome.runtime.sendMessage({ action:"cancel" });
+    }, "danger"));
     else if (file) {
       const reveal = button("", () => chrome.runtime.sendMessage({action:"show", file}), "ghost toast-action", "folder");
       reveal.title = "Show in folder";
@@ -369,6 +373,39 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     place(x,y);
   }
 
+  async function performAll(items) {
+    if (pending || !Array.isArray(items) || items.length < 2) return;
+    pending = true;
+    cancelBatch = false;
+    let saved = 0;
+    let lastFile = null;
+    const total = items.length;
+    show(`Saving 1 of ${total}...`);
+    for (let i = 0; i < total; i++) {
+      if (cancelBatch) break;
+      const item = items[i];
+      show(`Saving ${i + 1} of ${total} (${Math.round((i / total) * 100)}%)...`);
+      if (missing && item.type === "video") continue;
+      try {
+        const action = item.type === "image" ? "downloadImage" : "download";
+        const reply = await chrome.runtime.sendMessage({ action, ...item });
+        if (reply?.saved) {
+          saved++;
+          if (reply.file) lastFile = reply.file;
+        } else if (reply?.error?.includes("companion is not installed")) {
+          missing = true;
+        }
+      } catch {}
+    }
+    pending = false;
+    const summary = cancelBatch
+      ? `Cancelled · ${saved} of ${total} saved`
+      : saved === total
+        ? `${saved} of ${total} saved`
+        : `${saved} of ${total} saved`;
+    show(summary, lastFile, !lastFile && !cancelBatch ? () => performAll(items) : null);
+  }
+
   window.addEventListener("contextmenu", event => {
     closeMenu();
     if (!held || event.button !== 2 || editing(event)) return;
@@ -382,8 +419,11 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const x = event.clientX, y = event.clientY;
-    const { forViewer, thumbnail, readFrame, ...data } = media;
+    const { forViewer, thumbnail, readFrame, allItems, ...data } = media;
     const items = [{ symbol: "download", label: "Download " + media.type, run: () => perform(data, false) }];
+    if (Array.isArray(allItems) && allItems.length >= 2) {
+      items.push({ symbol: "download", label: `Download all (${allItems.length})`, run: () => performAll(allItems) });
+    }
     if (media.type === "video") items.push({
       symbol:"image", label:thumbnail ? "Download thumbnail" :
         readFrame ? "Save current frame" : "Download thumbnail · Unavailable",

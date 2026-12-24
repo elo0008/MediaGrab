@@ -334,7 +334,7 @@ def resolve_instagram(url, number):
         direct = entry.get("url") or ""
         parsed = urlsplit(direct)
         if (parsed.scheme == "https" and parsed.path.endswith(".mp4") and
-                re.fullmatch(r"(?:[\w.-]+\.cdninstagram\.com|instagram\.[\w.-]+\.fbcdn\.net)", parsed.netloc)
+                re.fullmatch(r"(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)", parsed.netloc)
                 and not any(ord(c) <= 32 for c in direct)):
             return {"url": direct, "audio": entry.get("acodec") != "none"}
         return {"error": "Instagram did not provide a direct MP4."}

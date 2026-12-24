@@ -49,6 +49,44 @@
     return postLink(location.href);
   }
 
+  function postAllItems(scope, postUrl) {
+    if (!scope || !postUrl) return;
+    const seen = new Set();
+    const items = [];
+    const nodes = [...scope.querySelectorAll('img[src^="https://pbs.twimg.com/media/"], ' + tile)];
+    let photoIdx = 0;
+    let videoIdx = 0;
+    for (const el of nodes) {
+      if (el.parentElement?.closest(player)) continue;
+      if (el.matches('img[src^="https://pbs.twimg.com/media/"]')) {
+        const link = el.closest("a[href]");
+        const details = photoDetails(new URL(link?.href || location.href));
+        const key = "p:" + new URL(el.currentSrc || el.src).pathname;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        photoIdx++;
+        if (details) items.push({ type: "image", site: "x", url: el.currentSrc || el.src, ...details });
+        else {
+          const m = postUrl.match(/^https:\/\/(?:x|twitter)\.com\/(\w{1,15})\/status\/(\d+)/);
+          if (m) items.push({ type: "image", site: "x", url: el.currentSrc || el.src, username: m[1], postID: m[2], imageNumber: String(photoIdx) });
+        }
+      } else if (el.matches(tile)) {
+        const ownerPost = owner(el);
+        if (ownerPost?.url !== postUrl) continue;
+        const video = el.matches("video") ? el : el.querySelector("video");
+        const thumb = el.matches("img") ? el : el.querySelector('img[src*="_video_thumb/"]');
+        const mediaId = [video?.poster, video?.currentSrc, video?.src, thumb?.src].join(" ")
+          .match(/\/(?:ext_tw|amplify|tweet)_video(?:_thumb)?\/([\w-]+)/)?.[1];
+        videoIdx++;
+        const key = "v:" + (mediaId || videoIdx);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        items.push({ type: "video", site: "x", url: mediaId ? postUrl : postUrl + "/video/" + videoIdx, mediaId, videoNumber: videoIdx });
+      }
+    }
+    return items.length >= 2 ? items : undefined;
+  }
+
   function clickedVideo(path, event) {
     const scope = path.find(el => el.matches?.('article, [data-testid="tweet"], [role="dialog"]')) ||
       path.find(el => el.matches?.('a[href*="/video/"]'))?.parentElement ||
@@ -76,7 +114,8 @@
     if (post.number && !mediaId) post.url += "/video/" + post.number;
     const thumbnail = videoArtwork("x", [video?.poster, ...posterSources(thumb)],
       post.url.split("/")[3] + "_" + post.url.split("/")[5] + "_" + videoNumber);
-    return { type: "video", site: "x", url: post.url, mediaId, videoNumber, thumbnail };
+    const allItems = postAllItems(scope, post.url.replace(/\/video\/\d+$/, ""));
+    return { type: "video", site: "x", url: post.url, mediaId, videoNumber, thumbnail, allItems };
   }
 
   installMediaMenu(event => {
@@ -101,6 +140,8 @@
     }
     const url = img?.currentSrc || img?.src;
     if (!url || !/^https:\/\/pbs\.twimg\.com\/media\/[\w-]+(?:\.\w+)?(?:[?#]|$)/.test(url)) return;
-    return { type: "image", site: "x", url, ...details };
+    const scope = path.find(el => el.matches?.('article, [data-testid="tweet"], [role="dialog"]'));
+    const allItems = postAllItems(scope, "https://x.com/" + details.username + "/status/" + details.postID);
+    return { type: "image", site: "x", url, ...details, allItems };
   });
 })();
