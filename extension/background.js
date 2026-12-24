@@ -223,6 +223,76 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     }));
     return true;
   }
+  if (message?.action === "downloadAll") {
+    if (activePort || imageJob) {
+      sendResponse({ error: "Another download is already running." });
+      return;
+    }
+    sourceTab = sender.tab?.id;
+    const runBrowserZip = () => {
+      imageJob = { controller: new AbortController(), progress: text => setStatus(true, text) };
+      setStatus(true, "Creating ZIP...");
+      downloadAllBrowser(message, imageJob).catch(() => ({ error: "Could not create ZIP." })).then(reply => {
+        imageJob = null;
+        const msg = reply?.saved
+          ? `${reply.included} of ${reply.total} included${reply.skippedVideos ? " (companion required for videos)" : ""}`
+          : (reply?.error || "Could not create ZIP.");
+        setStatus(false, msg, reply?.file);
+        sendResponse({ ...reply, error: reply?.saved ? undefined : msg });
+      });
+    };
+    chrome.storage.local.get({ companionMissing: false, folder: "" }).then(({ companionMissing, folder }) => {
+      if (companionMissing) return runBrowserZip();
+      let port;
+      let fellBack = false;
+      function finishAll(reply) {
+        if (port && port !== activePort) return;
+        activePort = null;
+        if (!fellBack) {
+          const file = reply?.path ? { path: reply.path } : undefined;
+          if (file) recordDownload(file);
+          const msg = file
+            ? `${reply.included} of ${reply.total} included`
+            : (reply?.error || "Could not create ZIP.");
+          setStatus(false, msg, file);
+          sendResponse(file ? { saved: true, file, included: reply.included, total: reply.total } : { error: msg });
+        }
+      }
+      try {
+        port = chrome.runtime.connectNative(host);
+        activePort = port;
+        portReady = cancelRequested = false;
+        port.onDisconnect.addListener(() => {
+          const error = chrome.runtime.lastError;
+          if (/not found|not registered/i.test(error?.message)) {
+            companionState(true);
+            activePort = null;
+            fellBack = true;
+            runBrowserZip();
+          } else {
+            finishAll({ error: connectionError(error) });
+          }
+        });
+        port.onMessage.addListener(reply => {
+          if (!reply.progress) companionState(false);
+          if (reply.progress) {
+            if (activePort === port) setStatus(true, reply.progress);
+            return;
+          }
+          finishAll(reply);
+          port.disconnect();
+        });
+        setStatus(true, "Creating ZIP...");
+        port.postMessage({ action: "downloadAll", items: message.items, name: message.name, folder: folder || "" });
+        if (cancelRequested) port.postMessage({ action: "cancel" });
+        portReady = true;
+      } catch (error) {
+        finishAll({ error: connectionError(error) });
+        port?.disconnect();
+      }
+    });
+    return true;
+  }
   if (message?.action === "download") {
     if (sender.tab) {
       startDownload(message, sendResponse, sender.tab.id);

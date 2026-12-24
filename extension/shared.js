@@ -373,37 +373,27 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     place(x,y);
   }
 
-  async function performAll(items) {
+  async function performAll(items, zipName) {
     if (pending || !Array.isArray(items) || items.length < 2) return;
     pending = true;
     cancelBatch = false;
-    let saved = 0;
-    let lastFile = null;
-    const total = items.length;
-    show(`Saving 1 of ${total}...`);
-    for (let i = 0; i < total; i++) {
-      if (cancelBatch) break;
-      const item = items[i];
-      show(`Saving ${i + 1} of ${total} (${Math.round((i / total) * 100)}%)...`);
-      if (missing && item.type === "video") continue;
-      try {
-        const action = item.type === "image" ? "downloadImage" : "download";
-        const reply = await chrome.runtime.sendMessage({ action, ...item });
-        if (reply?.saved) {
-          saved++;
-          if (reply.file) lastFile = reply.file;
-        } else if (reply?.error?.includes("companion is not installed")) {
-          missing = true;
-        }
-      } catch {}
+    show(`Preparing ZIP (0 of ${items.length})...`);
+    let result = "Could not create ZIP.";
+    let file;
+    try {
+      const reply = await chrome.runtime.sendMessage({ action: "downloadAll", items, name: zipName || "MediaGrab_post" });
+      if (reply?.saved) {
+        file = reply.file;
+        result = `${reply.included} of ${reply.total} included` +
+          (reply.skippedVideos ? " (companion required for videos)" : "");
+      } else {
+        result = reply?.error || result;
+      }
+    } catch {
+      result = "Could not reach MediaGrab. Refresh this page and try again.";
     }
     pending = false;
-    const summary = cancelBatch
-      ? `Cancelled · ${saved} of ${total} saved`
-      : saved === total
-        ? `${saved} of ${total} saved`
-        : `${saved} of ${total} saved`;
-    show(summary, lastFile, !lastFile && !cancelBatch ? () => performAll(items) : null);
+    show(result, file, !file && !cancelBatch && result !== "Cancelled" ? () => performAll(items, zipName) : null);
   }
 
   window.addEventListener("contextmenu", event => {
@@ -422,7 +412,12 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     const { forViewer, thumbnail, readFrame, allItems, ...data } = media;
     const items = [{ symbol: "download", label: "Download " + media.type, run: () => perform(data, false) }];
     if (Array.isArray(allItems) && allItems.length >= 2) {
-      items.push({ symbol: "download", label: `Download all (${allItems.length})`, run: () => performAll(allItems) });
+      const zipName = media.site === "instagram" && media.postID
+        ? "instagram_" + media.postID
+        : media.site === "x" && media.username && media.postID
+          ? media.username + "_" + media.postID
+          : media.title || (media.site ? media.site + "_post" : "MediaGrab_post");
+      items.push({ symbol: "download", label: `Download all (${allItems.length})`, run: () => performAll(allItems, zipName) });
     }
     if (media.type === "video") items.push({
       symbol:"image", label:thumbnail ? "Download thumbnail" :
