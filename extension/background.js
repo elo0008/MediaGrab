@@ -93,7 +93,7 @@ async function setStatus(running, text, file) {
   }
 }
 
-async function startDownload({ url, videoNumber, mediaId, format, height }, respond, tab) {
+async function startDownload({ url, videoNumber, mediaId, format, height, batchFolder, batchIndex }, respond, tab) {
   if (activePort || imageJob) {
     respond({ error: "Another download is already running." });
     return;
@@ -147,7 +147,7 @@ async function startDownload({ url, videoNumber, mediaId, format, height }, resp
     setStatus(true, "Downloading...");
     const folder = defaults.folder || "";
     if (activePort !== port) return;
-    port.postMessage({ action: "download", url, videoNumber, mediaId, format, height, folder });
+    port.postMessage({ action: "download", url, videoNumber, mediaId, format, height, folder, batchFolder, batchIndex });
     if (cancelRequested) port.postMessage({ action: "cancel" });
     portReady = true;
   } catch (error) {
@@ -221,96 +221,6 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     handleMedia(message).then(sendResponse, () => sendResponse({
       error: message.action === "openMedia" ? "Could not open this media." : "Chrome could not save this image."
     }));
-    return true;
-  }
-  if (message?.action === "downloadAll") {
-    if (activePort || imageJob) {
-      sendResponse({ error: "Another download is already running." });
-      return;
-    }
-    sourceTab = sender.tab?.id;
-    const runBrowserZip = () => {
-      imageJob = { controller: new AbortController(), progress: text => setStatus(true, text) };
-      setStatus(true, "Creating ZIP...");
-      downloadAllBrowser(message, imageJob).catch(() => ({ error: "Could not create ZIP." })).then(reply => {
-        imageJob = null;
-        const msg = reply?.saved
-          ? `${reply.included} of ${reply.total} included${reply.skippedVideos ? " (companion required for videos)" : ""}`
-          : (reply?.error || "Could not create ZIP.");
-        setStatus(false, msg, reply?.file);
-        sendResponse({ ...reply, error: reply?.saved ? undefined : msg });
-      });
-    };
-    const allImages = Array.isArray(message.items) && message.items.every(it => it.type === "image");
-    chrome.storage.local.get({ companionMissing: false, companionCapabilities: null, folder: "" }).then(({ companionMissing, companionCapabilities, folder }) => {
-      const hasDownloadAll = Array.isArray(companionCapabilities) && companionCapabilities.includes("downloadAll");
-      if (companionMissing) return runBrowserZip();
-      if (Array.isArray(companionCapabilities) && !hasDownloadAll) {
-        if (allImages) return runBrowserZip();
-        const msg = "Update MediaGrab to use this";
-        setStatus(false, msg);
-        sendResponse({ error: msg });
-        return;
-      }
-      let port;
-      let fellBack = false;
-      function finishAll(reply) {
-        if (port && port !== activePort) return;
-        activePort = null;
-        if (!fellBack) {
-          if (/unsupported action/i.test(reply?.error || "")) {
-            chrome.storage.local.set({ companionCapabilities: [] }).catch(() => {});
-            if (allImages) {
-              fellBack = true;
-              return runBrowserZip();
-            }
-            const msg = "Update MediaGrab to use this";
-            setStatus(false, msg);
-            sendResponse({ error: msg });
-            return;
-          }
-          const file = reply?.path ? { path: reply.path } : undefined;
-          if (file) recordDownload(file);
-          const msg = file
-            ? `${reply.included} of ${reply.total} included`
-            : (reply?.error || "Could not create ZIP.");
-          setStatus(false, msg, file);
-          sendResponse(file ? { saved: true, file, included: reply.included, total: reply.total } : { error: msg });
-        }
-      }
-      try {
-        port = chrome.runtime.connectNative(host);
-        activePort = port;
-        portReady = cancelRequested = false;
-        port.onDisconnect.addListener(() => {
-          const error = chrome.runtime.lastError;
-          if (/not found|not registered/i.test(error?.message)) {
-            companionState(true);
-            activePort = null;
-            fellBack = true;
-            runBrowserZip();
-          } else {
-            finishAll({ error: connectionError(error) });
-          }
-        });
-        port.onMessage.addListener(reply => {
-          if (!reply.progress) companionState(false);
-          if (reply.progress) {
-            if (activePort === port) setStatus(true, reply.progress);
-            return;
-          }
-          finishAll(reply);
-          port.disconnect();
-        });
-        setStatus(true, "Creating ZIP...");
-        port.postMessage({ action: "downloadAll", items: message.items, name: message.name, folder: folder || "" });
-        if (cancelRequested) port.postMessage({ action: "cancel" });
-        portReady = true;
-      } catch (error) {
-        finishAll({ error: connectionError(error) });
-        port?.disconnect();
-      }
-    });
     return true;
   }
   if (message?.action === "download") {

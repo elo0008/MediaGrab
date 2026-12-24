@@ -224,7 +224,8 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       if (!result || (!["x", "instagram"].includes(media.site) && /ERROR:|Traceback|HTTP Error/i.test(result))) {
         result = "Could not download this video. Check the companion log for details.";
       }
-    } catch {
+    } catch (error) {
+      console.error("MediaGrab sendMessage error:", error);
       result = "Could not reach MediaGrab. Refresh this page and try again.";
     }
     if (!open) pending = false;
@@ -373,27 +374,43 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     place(x,y);
   }
 
-  async function performAll(items, zipName) {
+  async function performAll(items, postFolder) {
     if (pending || !Array.isArray(items) || items.length < 2) return;
     pending = true;
     cancelBatch = false;
-    show(`Preparing ZIP (0 of ${items.length})...`);
-    let result = "Could not create ZIP.";
-    let file;
-    try {
-      const reply = await chrome.runtime.sendMessage({ action: "downloadAll", items, name: zipName || "MediaGrab_post" });
-      if (reply?.saved) {
-        file = reply.file;
-        result = `${reply.included} of ${reply.total} included` +
-          (reply.skippedVideos ? " (companion required for videos)" : "");
-      } else {
-        result = reply?.error || result;
+    const total = items.length;
+    let saved = 0;
+    let lastFile = null;
+    let locationNote = "";
+    const batchFolder = String(postFolder || "post").replace(/[<>:"/\\|?*\x00-\x1f]/g, " ").trim().slice(0, 60) || "post";
+    show(`Saving 1 of ${total} (0%)...`);
+    for (let i = 0; i < total; i++) {
+      if (cancelBatch) break;
+      const item = items[i];
+      show(`Saving ${i + 1} of ${total} (${Math.round((i / total) * 100)}%)...`);
+      if (item.type === "video" && missing) continue;
+      try {
+        const action = item.type === "image" ? "downloadImage" : "download";
+        const reply = await chrome.runtime.sendMessage({
+          action, ...item, batchFolder, batchIndex: i + 1
+        });
+        if (reply?.saved) {
+          saved++;
+          if (reply.file) lastFile = reply.file;
+          if (reply.locationNote) locationNote = reply.locationNote;
+        } else if (reply?.error) {
+          console.error("MediaGrab batch item failed:", i + 1, reply.error);
+          if (reply.error.includes("companion is not installed")) missing = true;
+        }
+      } catch (error) {
+        console.error("MediaGrab batch item error:", i + 1, error);
       }
-    } catch {
-      result = "Could not reach MediaGrab. Refresh this page and try again.";
     }
     pending = false;
-    show(result, file, !file && !cancelBatch && result !== "Cancelled" ? () => performAll(items, zipName) : null);
+    const summary = cancelBatch
+      ? `Cancelled · ${saved} of ${total} saved`
+      : `${saved} of ${total} saved` + (locationNote ? ` · ${locationNote}` : "");
+    show(summary, lastFile, !lastFile && !cancelBatch ? () => performAll(items, postFolder) : null);
   }
 
   window.addEventListener("contextmenu", event => {
@@ -416,9 +433,11 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     if (count >= 2) {
       const zipName = media.site === "instagram" && media.postID
         ? "instagram_" + media.postID
-        : media.site === "x" && media.username && media.postID
-          ? media.username + "_" + media.postID
-          : media.title || (media.site ? media.site + "_post" : "MediaGrab_post");
+        : media.site === "reddit" && media.postID
+          ? media.postID
+          : media.site === "x" && media.username && media.postID
+            ? media.username + "_" + media.postID
+            : media.title || (media.site ? media.site + "_post" : "MediaGrab_post");
       items.push({
         symbol: "download",
         label: `Download all (${count})`,

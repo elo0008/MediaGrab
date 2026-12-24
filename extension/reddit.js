@@ -159,23 +159,66 @@
       }
       const gallery = postNode?.querySelector("gallery-carousel");
       if (gallery) {
-        const slides = [...gallery.querySelectorAll("li")];
-        const items = [];
-        const seen = new Set();
+        const permalink = postNode.getAttribute("permalink") || "";
+        const idMatch = (postNode.getAttribute("id") || "").match(/^t3_([a-z0-9]+)$/i) ||
+          permalink.match(/\/comments\/([a-z0-9]+)(?:\/|$)/i) ||
+          location.pathname.match(/\/comments\/([a-z0-9]+)(?:\/|$)/i);
+        const postId = idMatch?.[1];
         const baseTitle = postNode.getAttribute("post-title")?.trim() || image.title || "Reddit gallery";
-        for (let i = 0; i < slides.length; i++) {
-          const img = [...slides[i].querySelectorAll("img")].find(el => {
-            const src = el.currentSrc || el.src;
-            return /^https:\/\/(?:i|preview|cf\.preview)\.redd\.it\//i.test(src) && !el.matches('[role="presentation"]');
-          });
-          if (!img) continue;
-          const src = img.currentSrc || img.src;
-          const id = decodeURIComponent(new URL(src).pathname.split("/").pop()).match(/(?:^|-v\d+-)([a-z0-9]+)\.(?:jpe?g|png|gif|webp|avif)$/i)?.[1] || src;
-          if (seen.has(id)) continue;
-          seen.add(id);
-          items.push({ type: "image", site: "reddit", url: src, title: `${baseTitle} (${i + 1})` });
+        const slides = [...gallery.querySelectorAll("li")];
+        const totalHint = (() => {
+          const text = gallery.textContent || postNode.textContent || "";
+          const m = text.match(/\b\d+\s*(?:\/|of)\s*(\d+)\b/i);
+          if (m && Number(m[1]) >= 2) return Number(m[1]);
+          return slides.length;
+        })();
+        if (postId && totalHint >= 2) {
+          image.postID = "reddit_" + postId;
+          image.allCount = totalHint;
+          image.collectAll = async () => {
+            try {
+              const res = await fetch(
+                `${location.origin}/comments/${postId}/.json?raw_json=1`,
+                { credentials: "omit" }
+              );
+              if (res.ok) {
+                const json = await res.json();
+                const postData = json?.[0]?.data?.children?.[0]?.data;
+                const gItems = postData?.gallery_data?.items;
+                const meta = postData?.media_metadata;
+                if (Array.isArray(gItems) && meta && gItems.length >= 2) {
+                  const out = [];
+                  for (let i = 0; i < gItems.length; i++) {
+                    const entry = meta[gItems[i]?.media_id];
+                    const rawUrl = entry?.s?.u || entry?.s?.gif || entry?.p?.[entry.p.length - 1]?.u;
+                    if (!rawUrl) continue;
+                    if (!/^https:\/\/(?:i|preview|cf\.preview)\.redd\.it\//i.test(rawUrl)) continue;
+                    out.push({ type: "image", site: "reddit", url: rawUrl, title: `${baseTitle} (${i + 1})` });
+                  }
+                  if (out.length === gItems.length) return out;
+                }
+              }
+            } catch (err) {
+              console.error("MediaGrab Reddit gallery fetch error:", err);
+            }
+            // Fallback to DOM only when every slide is present
+            const domItems = [];
+            const seen = new Set();
+            for (let i = 0; i < slides.length; i++) {
+              const img = [...slides[i].querySelectorAll("img")].find(el => {
+                const src = el.currentSrc || el.src;
+                return /^https:\/\/(?:i|preview|cf\.preview)\.redd\.it\//i.test(src) && !el.matches('[role="presentation"]');
+              });
+              if (!img) continue;
+              const src = img.currentSrc || img.src;
+              const id = decodeURIComponent(new URL(src).pathname.split("/").pop()).match(/(?:^|-v\d+-)([a-z0-9]+)\.(?:jpe?g|png|gif|webp|avif)$/i)?.[1] || src;
+              if (seen.has(id)) continue;
+              seen.add(id);
+              domItems.push({ type: "image", site: "reddit", url: src, title: `${baseTitle} (${i + 1})` });
+            }
+            return domItems.length === totalHint ? domItems : null;
+          };
         }
-        if (slides.length >= 2 && items.length === slides.length) image.allItems = items;
       }
       return image;
     }

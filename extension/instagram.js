@@ -79,11 +79,18 @@
 
   function carouselDots(scope) {
     if (!scope?.querySelectorAll) return;
+    // Home feed uses <button aria-label="Go to slide N"> with aria-current="step"
+    const slideBtns = [...scope.querySelectorAll('button[aria-label^="Go to slide "]')];
+    if (slideBtns.length >= 2) {
+      const activeIndex = slideBtns.findIndex(b => b.getAttribute("aria-current") === "step");
+      return { kind: "buttons", dots: slideBtns, activeIndex: activeIndex >= 0 ? activeIndex : 0 };
+    }
+    // Search/profile dialog popup uses ._acvz > ._acnb with ._acnf for active
     for (const container of scope.querySelectorAll("._acvz")) {
       const dots = [...container.querySelectorAll("._acnb")];
       if (dots.length >= 2) {
         const activeIndex = dots.findIndex(d => d.classList.contains("_acnf"));
-        return { dots, activeIndex: activeIndex >= 0 ? activeIndex : 0 };
+        return { kind: "dots", dots, activeIndex: activeIndex >= 0 ? activeIndex : 0 };
       }
     }
   }
@@ -92,7 +99,7 @@
     const slides = [...root.querySelectorAll("li")].filter(li =>
       li.style?.transform?.startsWith("translateX(")
     );
-    const current = slides.find(li => /^translateX\(0px\)$/.test(li.style.transform)) ||
+    const current = slides.find(li => /^translateX\(-?0(?:px)?\)$/.test(li.style.transform)) ||
       slides.find(li => {
         const r = li.getBoundingClientRect();
         return r.width >= 100 && r.left >= 0 && li.querySelector("video, img");
@@ -130,19 +137,29 @@
       if (btn) { btn.click(); return true; }
       return false;
     };
+    const goTo = idx => {
+      const direct = root.querySelector(`button[aria-label="Go to slide ${idx + 1}"]`);
+      if (direct) { direct.click(); return true; }
+      return false;
+    };
     const items = [];
     const seen = new Set();
     try {
       // Move to slide 0 first
-      for (let guard = 0; guard < totalSlides; guard++) {
-        const info = carouselDots(root);
-        if (!info || info.activeIndex === 0) break;
-        if (!clickNav("Go back")) break;
-        await waitForSlide(root, info.activeIndex - 1);
+      if (initial.activeIndex !== 0 && !goTo(0)) {
+        for (let guard = 0; guard < totalSlides; guard++) {
+          const info = carouselDots(root);
+          if (!info || info.activeIndex === 0) break;
+          if (!clickNav("Go back")) break;
+          await waitForSlide(root, info.activeIndex - 1);
+        }
       }
       for (let idx = 0; idx < totalSlides; idx++) {
         const mediaEl = await waitForSlide(root, idx);
-        if (!mediaEl) break;
+        if (!mediaEl) {
+          console.error("MediaGrab IG carousel: timed out waiting for slide", idx + 1, "of", totalSlides);
+          break;
+        }
         if (mediaEl instanceof HTMLVideoElement) {
           const key = "v:" + idx;
           if (!seen.has(key)) {
@@ -158,20 +175,25 @@
           }
         }
         if (idx < totalSlides - 1) {
-          if (!clickNav("Next")) break;
+          if (!goTo(idx + 1) && !clickNav("Next")) {
+            console.error("MediaGrab IG carousel: could not advance past slide", idx + 1);
+            break;
+          }
         }
       }
     } finally {
       // Restore the original slide
-      for (let guard = 0; guard < totalSlides; guard++) {
-        const info = carouselDots(root);
-        if (!info || info.activeIndex === originalIndex) break;
-        if (info.activeIndex > originalIndex) {
-          if (!clickNav("Go back")) break;
-          await waitForSlide(root, info.activeIndex - 1, 1500);
-        } else {
-          if (!clickNav("Next")) break;
-          await waitForSlide(root, info.activeIndex + 1, 1500);
+      if (!goTo(originalIndex)) {
+        for (let guard = 0; guard < totalSlides; guard++) {
+          const info = carouselDots(root);
+          if (!info || info.activeIndex === originalIndex) break;
+          if (info.activeIndex > originalIndex) {
+            if (!clickNav("Go back")) break;
+            await waitForSlide(root, info.activeIndex - 1, 1500);
+          } else {
+            if (!clickNav("Next")) break;
+            await waitForSlide(root, info.activeIndex + 1, 1500);
+          }
         }
       }
     }
