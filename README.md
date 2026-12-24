@@ -54,6 +54,32 @@ about setup.
   saves images to its Downloads location.
 - **Enable on all websites** is optional and off by default. Enabling it
   requests broad website access. Refresh existing tabs after changing it.
+- Use **Open in new tab** to view supported media or **Open thumbnail in new tab**
+  to inspect a cover. Instagram Reels and some streams do not offer a playable
+  viewer link. Signed media links can expire.
+- The menu also offers **Copy image**, **Copy URL** and, where available,
+  **Copy timestamped URL**. The popup shows download progress, cancellation
+  and history. Removing a history entry leaves the saved file on disk.
+
+## Save a gallery or carousel
+
+1. Hold your hotkey and right-click an item in a Reddit gallery, Instagram
+   carousel or multi-item X post. Choose **Download all** when the menu
+   shows the expected count. If Instagram offers **Open post to download all**
+   on a grid tile or popup, open the post and repeat the gesture there.
+2. Leave the post open while MediaGrab collects the slides. Instagram may
+   move through them to load items that are off screen. MediaGrab tries to
+   return to the starting slide.
+3. The ZIP contains numbered files in post order. If some items fail,
+   check the missing numbers and choose **Retry** or **Save incomplete ZIP**.
+   A partial ZIP keeps the original numbering. If nothing was saved, try
+   the individual items instead.
+
+Chrome can create an image-only ZIP without the companion. Install the
+companion to include videos. It checks for both video and audio tracks, so
+even intentionally silent clips can be listed as missing. The available
+quality depends on the files the site exposes. The menu count can be
+incomplete when the page has loaded only part of a post.
 
 ## What connects to the internet
 
@@ -77,14 +103,20 @@ private information before attaching them to an issue.
 
 - **YouTube** — live watch pages, search tiles and the Shorts player saved
   videos with audio and thumbnails. Home tiles were tested with mocks.
-- **Reddit and X** — direct public video links were tested through the
-  companion with audio. On-page gesture coverage used mocks.
-- **Instagram** — a playing public Reel saved its cover. Post, carousel,
-  popup and navigation checks used synthetic pages.
+- **Reddit** — image and video gestures were tested live. Two saved gallery
+  views each produced six ordered JPEGs using the original image links.
+- **X** — image gestures worked on the timeline and multi-image posts, and
+  video downloads worked live. GIFs and the full-screen photo viewer still
+  need verification.
+- **Instagram** — a live Reel supplied its cover. Live feed testing passed
+  after the carousel fix. Replaying three captured feed positions confirmed
+  that the collector selected slides 1, 2 and 3 in order. Mixed ZIP tests
+  used simulated site responses and real video files with and without audio.
+  Those tests do not verify every slide in a live mixed carousel.
 - **General mode** — sample W3C and W3Schools pages were tested with website
   permission pre-granted. The ordinary permission prompt remains unverified.
 
-See the [coverage table](COVERAGE.md) for details. These checks do not
+See the [original 1.0.0 coverage table](COVERAGE.md) for earlier tests. These checks do not
 guarantee that a particular URL will work. Login prompts, site blocks,
 DRM, missing audio or artwork, and browser restrictions can prevent saving.
 Pinterest and Facebook are unsupported.

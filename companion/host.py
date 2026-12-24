@@ -558,6 +558,37 @@ def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""
         return {"error": "Could not run yt-dlp or save the video. See host.log for details."}
 
 
+def has_sound_and_video(path):
+    probe = subprocess.run(
+        [tool("ffprobe.exe"), "-v", "error", "-protocol_whitelist", "file,pipe",
+         "-show_entries", "stream=codec_type:stream_disposition=attached_pic", "-of", "json", str(path)],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True)
+    streams = json.loads(probe.stdout).get("streams", [])
+    return {"audio", "video"} <= {stream.get("codec_type") for stream in streams
+                                  if not stream.get("disposition", {}).get("attached_pic")}
+
+
+def instagram_zip_position(item):
+    # Some extractor results retain photos, others list only videos. Refuse
+    # ambiguous playlists rather than substituting a different slide.
+    url, _, _ = instagram_source(item["url"], item["videoNumber"])
+    yt = yt_command()
+    if not yt:
+        return None
+    result = run_yt([*yt, "--ignore-config", "--encoding", "utf-8", "--use-extractors",
+                     "instagram$", "--flat-playlist", "--dump-single-json", "--", url], 120)
+    if result.returncode:
+        logging.warning("Could not identify carousel videos: %s", result.stderr)
+        return None
+    info = json.loads(result.stdout)
+    entries = info.get("entries", [info])
+    if len(entries) == item["slideCount"]:
+        return item["videoNumber"]
+    if len(entries) == item["videoCount"]:
+        return item["videoOrdinal"]
+    return None
+
+
 def fetch_zip_item(item, idx, zip_stem, staging_path, subfolder):
     item_url = item.get("url")
     item_type = item.get("type")
@@ -580,28 +611,45 @@ def fetch_zip_item(item, idx, zip_stem, staging_path, subfolder):
         res = public_media.image(item_url, sink)
         if res.get("error") or not chunks:
             return None, None
-        mime = mime_holder.get("mime", "image/jpeg")
+        mime = res.get("mime") or mime_holder.get("mime", "image/jpeg")
         ext = "jpg" if mime == "image/jpeg" else mime.split("/")[-1].split(";")[0]
         if not re.fullmatch(r"[a-z0-9]{2,5}", ext):
             ext = "jpg"
         return f"{idx:02d}_{zip_stem}.{ext}", b"".join(chunks)
     if item_type == "video":
-        res = download(
-            item_url,
-            item.get("videoNumber"),
-            item.get("mediaId"),
-            "best",
-            0,
-            subfolder,
-            target_dir=staging_path,
-        )
-        file_path = res.get("path")
-        if file_path and Path(file_path).is_file():
-            src = Path(file_path).resolve()
-            if src.parent == staging_path:
-                data = src.read_bytes()
+        instagram = urlsplit(item_url).hostname in INSTAGRAM
+        direct = item.get("directVideo")
+        sources = []
+        if instagram and isinstance(direct, str):
+            parsed = urlsplit(direct)
+            if parsed.scheme == "https" and re.fullmatch(
+                    r"(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)", parsed.netloc):
+                sources.append(direct)
+        sources.append(item_url)
+        for source in sources:
+            if cancelled.is_set():
+                break
+            position = None
+            if instagram and source == item_url:
+                position = instagram_zip_position(item)
+                if position is None:
+                    continue
+            res = download(source, position, item.get("mediaId"), "best", 0, subfolder,
+                           target_dir=staging_path)
+            if not res.get("path"):
+                logging.warning("ZIP video %d failed: %s", idx, res.get("error"))
+                continue
+            src = Path(res["path"]).resolve()
+            if src.parent != staging_path or not src.is_file():
+                continue
+            try:
+                if has_sound_and_video(src):
+                    return f"{idx:02d}_{zip_stem}{src.suffix or '.mp4'}", src.read_bytes()
+                logging.warning("ZIP video %d lacks audio or video", idx)
+            except (ValueError, OSError, subprocess.SubprocessError):
+                logging.exception("Could not verify ZIP video %d", idx)
+            finally:
                 src.unlink(missing_ok=True)
-                return f"{idx:02d}_{zip_stem}{src.suffix or '.mp4'}", data
     return None, None
 
 
@@ -616,6 +664,8 @@ def download_all(items, name="MediaGrab_post", subfolder="", allow_incomplete=Fa
     missing = []
     with tempfile.TemporaryDirectory(prefix=".media-grabber-zip-", dir=folder) as staging:
         staging_path = Path(staging).resolve()
+        videos = [i for i, entry in enumerate(items, 1)
+                  if isinstance(entry, dict) and entry.get("type") == "video"]
         for idx, item in enumerate(items, start=1):
             if cancelled.is_set():
                 return {"error": "Cancelled"}
@@ -625,6 +675,9 @@ def download_all(items, name="MediaGrab_post", subfolder="", allow_incomplete=Fa
             if not isinstance(item, dict):
                 missing.append(idx)
                 continue
+            if idx in videos:
+                item = dict(item, videoNumber=idx, videoOrdinal=videos.index(idx) + 1,
+                            videoCount=len(videos), slideCount=total)
             entry_name, data = None, None
             for attempt in range(2):
                 if cancelled.is_set():

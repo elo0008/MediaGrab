@@ -33,6 +33,17 @@
       .map(c => c.url);
   }
 
+  function carouselVideo(code, index, versions) {
+    const sources = (Array.isArray(versions) ? versions : []).filter(v => {
+      try {
+        const u = new URL(v.url);
+        return u.protocol === "https:" && cdn.test(u.hostname) && !u.username && !u.password && !u.port;
+      } catch { return false; }
+    }).sort((a,b) => b.width*b.height - a.width*a.height);
+    return {type:"video", site:"instagram", url:"https://www.instagram.com/p/" + code + "/",
+      videoNumber:index + 1, directVideo:sources[0]?.url};
+  }
+
   // Read the full carousel_media array from Instagram's public page JSON payload.
   // Return undefined unless all slides are present so we never mislabel a partial list as "all".
   function pageCarousel(code) {
@@ -48,11 +59,11 @@
           for (let i = 0; i < item.carousel_media.length; i++) {
             const slide = item.carousel_media[i];
             if (!slide) continue;
-            if (slide.media_type === 2) {
+            if (slide.media_type === 2 || slide.video_versions?.length) {
               const key = "v:" + (slide.id || slide.pk || i);
               if (seen.has(key)) continue;
               seen.add(key);
-              items.push({ type: "video", site: "instagram", url: "https://www.instagram.com/p/" + code + "/", videoNumber: i + 1 });
+              items.push(carouselVideo(code, i, slide.video_versions));
             } else if (Array.isArray(slide.image_versions2?.candidates)) {
               const best = slide.image_versions2.candidates
                 .filter(c => {
@@ -99,11 +110,35 @@
     const slides = [...root.querySelectorAll("li")].filter(li =>
       li.style?.transform?.startsWith("translateX(")
     );
-    const current = slides.find(li => /^translateX\(-?0(?:px)?\)$/.test(li.style.transform)) ||
-      slides.find(li => {
+    // Feed neighbors stay mounted at fixed offsets. The 1px spacer is
+    // also translated but has no media and is never a slide.
+    const mounted = slides.filter(li => li.querySelector("video, img"));
+    let current;
+    if (mounted.some(li => li.hasAttribute("inert"))) {
+      const active = mounted.filter(li => !li.hasAttribute("inert"));
+      if (active.length !== 1) return;
+      current = active[0];
+      // A dot can switch before the next slide becomes interactive.
+      const offset = li => Number(li.style.transform.match(/^translateX\((-?[\d.]+)px\)$/)?.[1]);
+      const positions = mounted.map(offset).sort((a,b) => a-b);
+      const stride = Math.min(...positions.slice(1).map((x,i) => x - positions[i]));
+      const info = carouselDots(root);
+      if (info?.kind === "buttons" && stride > 0 &&
+          Math.round(Math.abs(offset(current)) / stride) !== info.activeIndex) return;
+    } else {
+      // Individual slide translations can remain fixed while the entire list moves.
+      const visible = slides.filter(li => {
         const r = li.getBoundingClientRect();
-        return r.width >= 100 && r.left >= 0 && li.querySelector("video, img");
+        const clip = li.parentElement.parentElement.getBoundingClientRect();
+        return r.width >= 100 && r.left + r.width / 2 >= clip.left &&
+          r.left + r.width / 2 < clip.right && li.checkVisibility({visibilityProperty:true});
       });
+      current = visible.length === 1 ? visible[0] : slides.find(li => /^translateX\(-?0(?:px)?\)$/.test(li.style.transform)) ||
+        slides.find(li => {
+          const r = li.getBoundingClientRect();
+          return r.width >= 100 && r.left >= 0 && li.querySelector("video, img");
+        });
+    }
     if (!current) return;
     const video = current.querySelector("video");
     if (video) return video;
@@ -121,7 +156,11 @@
       const info = carouselDots(root);
       const mediaEl = activeSlideMedia(root);
       if (info && info.activeIndex === targetIndex && mediaEl) {
-        if (mediaEl instanceof HTMLVideoElement || mediaEl.complete) return mediaEl;
+        if (mediaEl instanceof HTMLVideoElement || mediaEl.complete) {
+          await new Promise(r => setTimeout(r, 120));
+          if (carouselDots(root)?.activeIndex === targetIndex && activeSlideMedia(root) === mediaEl)
+            return mediaEl;
+        }
       }
       await new Promise(r => setTimeout(r, 60));
     }
@@ -164,7 +203,7 @@
           const key = "v:" + idx;
           if (!seen.has(key)) {
             seen.add(key);
-            items.push({ type: "video", site: "instagram", url: "https://www.instagram.com/p/" + code + "/", videoNumber: idx + 1 });
+            items.push(carouselVideo(code, idx, [{url:mediaEl.currentSrc || mediaEl.src}]));
           }
         } else {
           const src = mediaEl.currentSrc || mediaEl.src;
@@ -197,7 +236,10 @@
         }
       }
     }
-    return items.length === totalSlides ? items : null;
+    // Never collapse missing positions or mark a shorter ZIP complete.
+    return Array.from({length:totalSlides}, (_, i) =>
+      items.find(item => (item.videoNumber || item.imageNumber) === i + 1) ||
+      {type:"missing", site:"instagram"});
   }
 
   function frameReader(video, code, index) {
@@ -305,14 +347,19 @@
       Number(url.searchParams.get("img_index") || pageIndex || 1);
     if (!Number.isInteger(index) || index < 1 || index > 20) return;
     const base = "https://www.instagram.com" + url.pathname;
-    const carouselRoot = (dialog && dialog.querySelector("article")) || article || dialog || scope;
-    const isPopupCarousel = Boolean(dialog);
-    const dotInfo = isPopupCarousel ? undefined : carouselDots(carouselRoot);
+    // Use the clicked article first, even inside a dialog wrapping the feed.
+    const carouselRoot = article || dialog?.querySelector("article") || dialog || scope;
+    const controls = carouselDots(carouselRoot);
+    const feed = article && (location.pathname === "/" || controls?.kind === "buttons");
+    const isPopupCarousel = Boolean(dialog && !feed);
+    const dotInfo = isPopupCarousel ? undefined : controls;
     const isGridCarouselTile = Boolean(
       link && !dialog && !article &&
       link.querySelector('svg[aria-label="Carousel"], svg[aria-label="Sidecar"]')
     );
-    const carousel = Boolean(slide || pageIndex || url.searchParams.has("img_index") || dotInfo || isGridCarouselTile);
+    const payload = !isPopupCarousel ? pageCarousel(match[2]) : undefined;
+    const allItems = payload && payload.length >= (dotInfo?.dots.length || 2) ? payload : undefined;
+    const carousel = Boolean(allItems || slide || pageIndex || url.searchParams.has("img_index") || dotInfo || isGridCarouselTile);
     if (target instanceof HTMLVideoElement || match[1] !== "p" || link?.querySelector('svg[aria-label="Clip"]')) {
       const code = match[2];
       const playing = target instanceof HTMLVideoElement;
@@ -338,8 +385,7 @@
         return src.protocol === "https:" && cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
       });
       const isReel = match[1] === "reel" || match[1] === "reels" || Boolean(link?.querySelector('svg[aria-label="Clip"]'));
-      const popupHasDots = isPopupCarousel && Boolean(carouselDots(carouselRoot));
-      const allItems = (!isPopupCarousel && carousel) ? pageCarousel(code) : undefined;
+      const popupHasDots = isPopupCarousel && Boolean(controls);
       const canStep = !isPopupCarousel && carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
       return { type: "video", site: "instagram", url: base, videoNumber: index, allItems,
         allCount: canStep ? dotInfo.dots.length : undefined,
@@ -351,8 +397,7 @@
         readFrame:playing ? frameReader(target, code, index) : undefined,
         thumbnail:videoArtwork("instagram", valid, "instagram_" + code + "_" + index) };
     }
-    const popupHasDots = isPopupCarousel && Boolean(carouselDots(carouselRoot));
-    const allItems = (!isPopupCarousel && carousel) ? pageCarousel(match[2]) : undefined;
+    const popupHasDots = isPopupCarousel && Boolean(controls);
     const canStep = !isPopupCarousel && carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
     return { type: "image", site: "instagram", url: target.currentSrc || target.src,
       postURL: base,

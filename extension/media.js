@@ -382,6 +382,7 @@ async function downloadAllBrowser(message, job) {
       missing.push(i + 1);
       continue;
     }
+    if (!item.url) { missing.push(i + 1); continue; }
     let image = null;
     for (let attempt = 0; attempt < 2; attempt++) {
       if (job?.controller.signal.aborted) return { error: "Cancelled" };

@@ -78,8 +78,8 @@
     }
   }
 
-  function videoLink(player) {
-    for (let node = player; node; node = parent(node)) {
+  function videoLink(player, boundary) {
+    for (let node = player; node && node !== boundary; node = parent(node)) {
       if (!node.matches(players + ", shreddit-post, [data-url]")) continue;
       // In the live player, the controls and video are shadow-root siblings.
       const controls = node.shadowRoot?.querySelector("shreddit-media-ui");
@@ -148,80 +148,67 @@
       files.find(url => /\/(?:DASH|CMAF)_\d+\.mp4/i.test(url));
   }
 
+  function galleryInfo(target) {
+    let gallery, post;
+    for (let node = target; node; node = parent(node)) {
+      if (node.matches("gallery-carousel")) gallery = node;
+      if (node.matches("shreddit-post")) { post = node; break; }
+    }
+    gallery ||= post?.querySelector("gallery-carousel");
+    if (!gallery) return {};
+    const postID = (gallery.getAttribute("post-id") || post?.id || "").match(/^t3_([a-z0-9]+)$/i)?.[1] ||
+      (gallery.getAttribute("permalink") || post?.getAttribute("permalink") || location.pathname)
+        .match(/\/comments\/([a-z0-9]+)(?:\/|$)/i)?.[1];
+    const slides = [...gallery.querySelectorAll("li")];
+    const pages = new Map(slides.map((li,i) => [Number(li.slot.match(/^page-(\d+)$/)?.[1]) || i+1, li]));
+    const count = Math.max(slides.length, ...pages.keys(),
+      Number(gallery.textContent.match(/\b\d+\s*(?:\/|of)\s*(\d+)\b/i)?.[1]) || 0);
+    if (!postID || count < 2 || count > 50) return {};
+    const image = url => ({type:"image", site:"reddit", url});
+    const video = url => ({type:"video", site:"reddit", url});
+    return {postID:"reddit_" + postID, allCount:count, async collectAll() {
+      const dom = Array.from({length:count}, (_, i) => {
+        const li = pages.get(i+1);
+        const player = li?.querySelector(players);
+        if (player) return video(videoLink(player, li));
+        // Loaded previews can reject requests even though the original is present.
+        const original = li?.querySelector('img[src^="https://i.redd.it/"]')?.src;
+        if (original) return image(original);
+        const img = li?.querySelector('img:not([role="presentation"])');
+        const src = img?.currentSrc || img?.src || img?.getAttribute("data-lazy-src");
+        return image(/^https:\/\/(?:cf\.)?preview\.redd\.it\//i.test(src) ? src : undefined);
+      });
+      try {
+        const res = await fetch(location.origin + "/comments/" + postID + "/.json?raw_json=1",
+          {credentials:"omit"});
+        if (res.ok) {
+          const data = (await res.json())?.[0]?.data?.children?.[0]?.data;
+          const entries = data?.gallery_data?.items;
+          if (Array.isArray(entries) && entries.length >= count && entries.length <= 50) {
+            return entries.map(({media_id:id}, i) => {
+              const m = data.media_metadata?.[id];
+              const url = mediaLink(m?.dashUrl || m?.dash_url || m?.s?.mp4 || m?.s?.u);
+              if (url || m?.e === "RedditVideo" || m?.m?.startsWith("video/") || dom[i]?.type === "video") {
+                return video(url || (m?.e === "RedditVideo" && /^[a-z0-9]+$/i.test(id)
+                  ? "https://v.redd.it/" + id : dom[i]?.type === "video" ? dom[i].url : undefined));
+              }
+              if (dom[i]?.url?.startsWith("https://i.redd.it/")) return dom[i];
+              const src = m?.s?.u || m?.s?.gif || m?.p?.at(-1)?.u;
+              return /^https:\/\/(?:i|preview|cf\.preview)\.redd\.it\//i.test(src) ? image(src) : dom[i] || image();
+            });
+          }
+        }
+      } catch { /* Keep missing positions in the ZIP report. */ }
+      return dom;
+    }};
+  }
+
   installMediaMenu(event => {
     const target = mediaAt(event);
     if (!target) return;
+    const gallery = galleryInfo(target);
     const image = imageInfo(target);
-    if (image) {
-      let postNode;
-      for (let node = target; node; node = parent(node)) {
-        if (node.matches("shreddit-post")) { postNode = node; break; }
-      }
-      const gallery = postNode?.querySelector("gallery-carousel");
-      if (gallery) {
-        const permalink = postNode.getAttribute("permalink") || "";
-        const idMatch = (postNode.getAttribute("id") || "").match(/^t3_([a-z0-9]+)$/i) ||
-          permalink.match(/\/comments\/([a-z0-9]+)(?:\/|$)/i) ||
-          location.pathname.match(/\/comments\/([a-z0-9]+)(?:\/|$)/i);
-        const postId = idMatch?.[1];
-        const baseTitle = postNode.getAttribute("post-title")?.trim() || image.title || "Reddit gallery";
-        const slides = [...gallery.querySelectorAll("li")];
-        const totalHint = (() => {
-          const text = gallery.textContent || postNode.textContent || "";
-          const m = text.match(/\b\d+\s*(?:\/|of)\s*(\d+)\b/i);
-          if (m && Number(m[1]) >= 2) return Number(m[1]);
-          return slides.length;
-        })();
-        if (postId && totalHint >= 2) {
-          image.postID = "reddit_" + postId;
-          image.allCount = totalHint;
-          image.collectAll = async () => {
-            try {
-              const res = await fetch(
-                `${location.origin}/comments/${postId}/.json?raw_json=1`,
-                { credentials: "omit" }
-              );
-              if (res.ok) {
-                const json = await res.json();
-                const postData = json?.[0]?.data?.children?.[0]?.data;
-                const gItems = postData?.gallery_data?.items;
-                const meta = postData?.media_metadata;
-                if (Array.isArray(gItems) && meta && gItems.length >= 2) {
-                  const out = [];
-                  for (let i = 0; i < gItems.length; i++) {
-                    const entry = meta[gItems[i]?.media_id];
-                    const rawUrl = entry?.s?.u || entry?.s?.gif || entry?.p?.[entry.p.length - 1]?.u;
-                    if (!rawUrl) continue;
-                    if (!/^https:\/\/(?:i|preview|cf\.preview)\.redd\.it\//i.test(rawUrl)) continue;
-                    out.push({ type: "image", site: "reddit", url: rawUrl, title: `${baseTitle} (${i + 1})` });
-                  }
-                  if (out.length === gItems.length) return out;
-                }
-              }
-            } catch (err) {
-              console.error("MediaGrab Reddit gallery fetch error:", err);
-            }
-            // Fallback to DOM only when every slide is present
-            const domItems = [];
-            const seen = new Set();
-            for (let i = 0; i < slides.length; i++) {
-              const img = [...slides[i].querySelectorAll("img")].find(el => {
-                const src = el.currentSrc || el.src;
-                return /^https:\/\/(?:i|preview|cf\.preview)\.redd\.it\//i.test(src) && !el.matches('[role="presentation"]');
-              });
-              if (!img) continue;
-              const src = img.currentSrc || img.src;
-              const id = decodeURIComponent(new URL(src).pathname.split("/").pop()).match(/(?:^|-v\d+-)([a-z0-9]+)\.(?:jpe?g|png|gif|webp|avif)$/i)?.[1] || src;
-              if (seen.has(id)) continue;
-              seen.add(id);
-              domItems.push({ type: "image", site: "reddit", url: src, title: `${baseTitle} (${i + 1})` });
-            }
-            return domItems.length === totalHint ? domItems : null;
-          };
-        }
-      }
-      return image;
-    }
+    if (image) return {...image, ...gallery};
     const url = videoLink(target);
     const covers = [];
     let title;
@@ -247,7 +234,7 @@
       }
     }
     return {
-      type: "video", site: "reddit", url, post: postUrl || location.href,
+      ...gallery, type: "video", site: "reddit", url, post: postUrl || location.href,
       thumbnail:videoArtwork("reddit", covers, title || "Reddit video"),
       missing: "Could not find a Reddit video link in this player.",
       forViewer(show) {
