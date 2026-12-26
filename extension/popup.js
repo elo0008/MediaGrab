@@ -667,4 +667,88 @@
   const support = document.getElementById("support");
   support.hidden = !SUPPORT_URL;
   support.onclick = () => chrome.tabs.create({url: SUPPORT_URL});
+
+  // Daily GitHub release update check (no user data, no new permissions).
+  const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+  const updateNotice = document.getElementById("update-notice");
+  const updateLink = document.getElementById("update-link");
+  const updateText = document.getElementById("update-text");
+  const updateDismiss = document.getElementById("update-dismiss");
+
+  function parseVersion(raw) {
+    if (typeof raw !== "string") return null;
+    const m = raw.trim().match(/^v?(\d+(?:\.\d+)*)$/);
+    return m ? m[1].split(".").map(Number) : null;
+  }
+
+  function compareVersions(a, b) {
+    const pa = parseVersion(a);
+    const pb = parseVersion(b);
+    if (!pa || !pb) return null;
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const av = pa[i] || 0;
+      const bv = pb[i] || 0;
+      if (av !== bv) return av > bv ? 1 : -1;
+    }
+    return 0;
+  }
+
+  function showUpdateNotice(latest, current, dismissedVersion) {
+    if (!updateNotice || !latest || dismissedVersion === latest) return;
+    if (compareVersions(latest, current) !== 1) return;
+    const clean = latest.replace(/^v/i, "");
+    updateText.textContent = "Update available";
+    updateLink.title = "MediaGrab v" + clean + " is available — open GitHub Releases";
+    updateLink.onclick = () => chrome.tabs.create({ url: GITHUB_RELEASES_PAGE_URL });
+    updateDismiss.onclick = async () => {
+      updateNotice.hidden = true;
+      const prev = (await chrome.storage.local.get({ updateCheck: {} })).updateCheck || {};
+      await chrome.storage.local.set({ updateCheck: { ...prev, dismissedVersion: latest } }).catch(() => {});
+    };
+    updateNotice.hidden = false;
+  }
+
+  async function checkForUpdate() {
+    if (typeof GITHUB_RELEASES_API_URL !== "string" || typeof GITHUB_RELEASES_PAGE_URL !== "string") return;
+    const current = chrome.runtime.getManifest?.().version || "";
+    if (!parseVersion(current)) return;
+    const stored = (await chrome.storage.local.get({ updateCheck: {} })).updateCheck || {};
+    const now = Date.now();
+    const dismissedVersion = typeof stored.dismissedVersion === "string" ? stored.dismissedVersion : "";
+    if (typeof stored.checkedAt === "number" && now - stored.checkedAt >= 0 && now - stored.checkedAt < UPDATE_INTERVAL_MS) {
+      if (typeof stored.latestVersion === "string") {
+        showUpdateNotice(stored.latestVersion, current, dismissedVersion);
+      }
+      return;
+    }
+    let latestVersion = "";
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try {
+      const res = await fetch(GITHUB_RELEASES_API_URL, {
+        method: "GET",
+        credentials: "omit",
+        cache: "no-store",
+        headers: { Accept: "application/vnd.github+json" },
+        signal: controller.signal,
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && !data.draft && !data.prerelease && typeof data.tag_name === "string" && parseVersion(data.tag_name)) {
+          latestVersion = data.tag_name.trim();
+        }
+      }
+    } catch {
+      // Offline, rate-limited, timed out or invalid JSON: show nothing.
+    } finally {
+      clearTimeout(timer);
+    }
+    await chrome.storage.local.set({
+      updateCheck: { checkedAt: now, latestVersion, dismissedVersion },
+    }).catch(() => {});
+    if (latestVersion) showUpdateNotice(latestVersion, current, dismissedVersion);
+  }
+
+  checkForUpdate();
 })();

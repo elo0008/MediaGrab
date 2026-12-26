@@ -1,6 +1,33 @@
 (() => {
   const post = /^\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)\/?$/;
   const cdn = /^(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)$/;
+  const codePattern = /^[\w-]{4,64}$/;
+  const capturedCovers = new Map();
+
+  // Receive shortcode -> cover URL from the MAIN-world passive observer.
+  // Treat all messages from the page as untrusted.
+  window.addEventListener("message", event => {
+    if (event.source !== window || event.origin !== location.origin) return;
+    const data = event.data;
+    if (!data || typeof data !== "object" || data.source !== "mediagrab-ig-covers" || !Array.isArray(data.entries)) return;
+    for (const entry of data.entries) {
+      if (!entry || typeof entry !== "object") continue;
+      const { code, url } = entry;
+      if (typeof code !== "string" || !codePattern.test(code)) continue;
+      if (typeof url !== "string" || !URL.canParse(url)) continue;
+      let parsed;
+      try { parsed = new URL(url); } catch { continue; }
+      if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) continue;
+      if (!cdn.test(parsed.hostname) || parsed.pathname.includes("profile_pic")) continue;
+      if (capturedCovers.size >= 500 && !capturedCovers.has(code)) {
+        const oldest = capturedCovers.keys().next().value;
+        capturedCovers.delete(oldest);
+      }
+      capturedCovers.set(code, parsed.href);
+    }
+  });
+  // Signal MAIN-world hook to replay any covers captured before this listener mounted.
+  try { window.postMessage({ source: "mediagrab-ig-ready" }, location.origin); } catch {}
 
   function atPointer(node, event) {
     const rect = node.getBoundingClientRect();
@@ -28,6 +55,9 @@
           return item;
         });
       } catch { /* A partial script during navigation is not a match. */ }
+    }
+    if (!carousel && index === 1 && capturedCovers.has(code)) {
+      candidates.unshift({ url: capturedCovers.get(code), width: 1, height: 1 });
     }
     return candidates.filter(c => c?.url).sort((a,b) => b.width*b.height - a.width*a.height)
       .map(c => c.url);
@@ -310,26 +340,88 @@
     const hitSlide = path.find(el => el.matches?.("li") && el.style.transform.startsWith("translateX("));
     const media = [...(hitSlide || scope).querySelectorAll("video, img")].filter(el =>
       atPointer(el, event));
-    const target = media.find(el => el instanceof HTMLVideoElement) || media.find(el => {
+    let target = media.find(el => el instanceof HTMLVideoElement) || media.find(el => {
       const src = new URL(el.currentSrc || el.src, location.href);
       return cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
     });
+    // Profile Reels grid tiles can render the cover as CSS background-image
+    // with no <img> or <video> inside the matched permalink <a>.
+    if (!target && link && !dialog && !article) {
+      const linkMatch = link.pathname.match(post);
+      const isReelTile = linkMatch && (linkMatch[1] === "reel" || linkMatch[1] === "reels" || Boolean(link.querySelector('svg[aria-label="Clip"]')));
+      if (isReelTile) {
+        const tileBg = [link, ...link.querySelectorAll("div, span")].find(el => {
+          if (!atPointer(el, event)) return false;
+          const bg = getComputedStyle(el).backgroundImage;
+          const m = bg && bg.match(/^url\(["']?(https:\/\/[^"')]+)["']?\)$/);
+          if (!m || !URL.canParse(m[1])) return false;
+          const u = new URL(m[1]);
+          return cdn.test(u.hostname) && !u.pathname.includes("profile_pic");
+        });
+        if (tileBg) {
+          const code = linkMatch[2];
+          const base = "https://www.instagram.com" + link.pathname;
+          const bgUrl = getComputedStyle(tileBg).backgroundImage.match(/^url\(["']?(https:\/\/[^"')]+)["']?\)$/)[1];
+          const covers = [bgUrl, ...pageCovers(code, 1, false)].filter(value => {
+            if (!value || !URL.canParse(value)) return false;
+            const src = new URL(value);
+            return src.protocol === "https:" && cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
+          });
+          return {
+            type: "video", site: "instagram", url: base, videoNumber: 1,
+            postURL: base, postID: code, hideOpenInNewTab: true,
+            thumbnail: videoArtwork("instagram", covers, "instagram_" + code + "_1"),
+          };
+        }
+      }
+    }
     if (!target) return;
     // Prefer the innermost player boundary with a unique post permalink.
     // A Reel scroller can contain several players and a stale page URL.
+    function visibleArea(el) {
+      const r = el.getBoundingClientRect();
+      const w = Math.max(0, Math.min(r.right, innerWidth) - Math.max(r.left, 0));
+      const h = Math.max(0, Math.min(r.bottom, innerHeight) - Math.max(r.top, 0));
+      return { area: w * h, full: Math.max(1, r.width * r.height) };
+    }
+    function isOnlyPrimaryVideo(video, container) {
+      const own = visibleArea(video);
+      if (own.area < own.full * 0.5) return false;
+      for (const other of container.querySelectorAll("video")) {
+        if (other === video) continue;
+        if (visibleArea(other).area >= own.area) return false;
+      }
+      return true;
+    }
     let permalink = link;
     let ambiguous = false;
+    const onBareReels = /^\/reels\/?$/.test(location.pathname);
+    const pageCode = location.pathname.match(post)?.[2];
     for (let node = target.parentElement; !permalink && node; node = node.parentElement) {
       if (node === document.body || node === document.documentElement) break;
       const multiple = node.querySelectorAll("video").length > 1;
-      if (multiple && !target.closest("li[style*=translateX]")) {
-        ambiguous = true;
-        break;
-      }
       const links = [...node.querySelectorAll("a[href]")].filter(a =>
         a.origin === location.origin && post.test(a.pathname) &&
         (a.querySelector("time") || (!a.querySelector("img, video") && /\/reels?\//.test(a.pathname))));
       const codes = new Set(links.map(a => a.pathname.match(post)[2]));
+      if (multiple && !target.closest("li[style*=translateX]")) {
+        // In a vertical Reels scroller, only claim a permalink when this exact
+        // video is unambiguously the primary reel in view.
+        if (isOnlyPrimaryVideo(target, node)) {
+          if (codes.size === 1) {
+            const singleCode = [...codes][0];
+            if (onBareReels || pageCode === singleCode) {
+              permalink = links[0];
+              break;
+            }
+          } else if (!onBareReels && pageCode && (codes.size === 0 || codes.has(pageCode))) {
+            permalink = links.find(a => a.pathname.match(post)[2] === pageCode) || null;
+            break;
+          }
+        }
+        ambiguous = true;
+        break;
+      }
       if (codes.size > 1) {
         ambiguous = true;
         break;
@@ -368,7 +460,8 @@
         // A reused dialog can have a grid or another player behind it.
         // Do not use arbitrary overlapping images or an unbound og:image.
         const owned = !ambiguous && (permalink ||
-          (!dialog && location.pathname.match(post)?.[2] === code && scope.querySelectorAll("video").length === 1));
+          (!dialog && location.pathname.match(post)?.[2] === code &&
+            (scope.querySelectorAll("video").length === 1 || isOnlyPrimaryVideo(target, scope))));
         if (owned) covers.push(...pageCovers(code, index, carousel));
         if (owned && !carousel && index === 1 && match[1] !== "p") {
           for (const anchor of document.querySelectorAll('a[href*="/reel/"],a[href*="/p/"]')) {

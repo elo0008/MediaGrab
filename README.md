@@ -44,8 +44,10 @@ about setup.
 
 - Hold the hotkey and right-click the image or video. Select a download
   action or **More formats**. **Download thumbnail** looks for available cover artwork.
-  The separate Instagram **Save current frame** option was tested with a
-  sample video on a simulated page. Chrome can block frame capture.
+  On Instagram, the extension reads the page’s own responses, in memory, to find
+  reel covers; it makes no extra requests and does not read or store cookies,
+  tokens, headers or messages. The separate Instagram **Save current frame**
+  option was tested with a sample video on a simulated page. Chrome can block frame capture.
 - For a link, paste a public URL in the popup and click **Download**.
   Availability depends on the site and the media. The companion is required
   for pasted links, video, audio and video conversion.
@@ -96,6 +98,11 @@ merges or converts them with FFmpeg. The extension also fetches images and
 covers directly from media hosts. At most once a week, checking the
 companion can also trigger a background check for a stable yt-dlp update
 on GitHub. The updater checks the release hash before installing it.
+At most once a day when the popup opens, the extension also checks
+`https://api.github.com/repos/elo0008/MediaGrab/releases/latest` (with no
+user data or new permissions) to show a dismissible **Update available**
+link pointing to this repository’s releases page. It does not auto-download
+or install updates.
 Links and errors can appear in the local companion log. Review logs for
 private information before attaching them to an issue.
 

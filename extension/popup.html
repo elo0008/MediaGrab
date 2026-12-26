@@ -186,6 +186,15 @@
       </div>
     </div>
 
+    <!-- Optional Update Notice (checked at most once per day) -->
+    <div id="update-notice" hidden class="px-4 py-2 flex items-center justify-between gap-2 text-[11px]" style="background-color: var(--accent-soft); border-top: 1px solid var(--border-subtle); color: var(--accent-text);">
+      <button id="update-link" type="button" class="btn-tactile flex items-center gap-1.5 font-semibold truncate text-left" style="color: var(--accent-text);">
+        <span class="shrink-0" data-icon="external"></span>
+        <span id="update-text" class="truncate">Update available</span>
+      </button>
+      <button id="update-dismiss" type="button" aria-label="Dismiss update notice" title="Dismiss" class="btn-tactile p-0.5 rounded shrink-0" style="color: var(--text-muted);" data-icon="x"></button>
+    </div>
+
     <!-- Footer -->
     <div style="background-color: var(--bg-surface-subtle); border-top: 1px solid var(--border-subtle);">
       <div class="flex items-center">
