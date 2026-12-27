@@ -1,6 +1,7 @@
 (() => {
   const views = {
     home: document.getElementById("view-home"),
+    downloads: document.getElementById("view-downloads"),
     settings: document.getElementById("view-settings"),
     history: document.getElementById("view-history"),
     welcome: document.getElementById("view-welcome"),
@@ -26,6 +27,9 @@
     }
     if (name === "settings") {
       loadSettingsUI();
+    }
+    if (name === "downloads") {
+      refreshDownloadsQueue();
     }
   }
 
@@ -115,6 +119,8 @@
   document.getElementById("settings-back").onclick = () => showView("home");
   document.getElementById("history").onclick = () => showView("history");
   document.getElementById("back").onclick = () => showView("home");
+  document.getElementById("home-downloads-row").onclick = () => showView("downloads");
+  document.getElementById("downloads-back").onclick = () => showView("home");
   document.getElementById("setup").onclick = () => showView("welcome");
   document.getElementById("settings-open-welcome").onclick = () => showView("welcome");
 
@@ -522,12 +528,58 @@
   }
 
   let receivedUpdate = false;
+  // Multi-download queue view (Part B)
+  const homeDownloadsWrap = document.getElementById("home-downloads-wrap");
+  const homeDownloadsSummary = document.getElementById("home-downloads-summary");
+  const downloadsSummary = document.getElementById("downloads-summary");
+  const downloadsCancelAll = document.getElementById("downloads-cancel-all");
+  const downloadsClearFinished = document.getElementById("downloads-clear-finished");
+
+  const queueController = window.MGQueue.createListController({
+    container: document.getElementById("downloads-list"),
+    fadeTop: document.getElementById("downloads-fade-top"),
+    fadeBottom: document.getElementById("downloads-fade-bottom"),
+    onAction: (action, job) => {
+      if (action === "cancel") chrome.runtime.sendMessage({ action: "cancel", id: job.id });
+      else if (action === "retry") chrome.runtime.sendMessage({ action: "retryDownload", id: job.id, async: true });
+      else if (action === "remove") chrome.runtime.sendMessage({ action: "removeDownload", id: job.id });
+      else if (action === "folder") chrome.runtime.sendMessage({ action: "show", file: job.file });
+      else if (action === "trim" && job.file?.path) chrome.runtime.sendMessage({ action: "openEditor", path: job.file.path });
+    },
+  });
+
+  window.MGQueue.wireConfirmCancelAll(downloadsCancelAll, () => {
+    chrome.runtime.sendMessage({ action: "cancelAll" });
+  });
+  downloadsClearFinished.onclick = () => {
+    chrome.runtime.sendMessage({ action: "clearFinished" });
+  };
+
+  function applyDownloadsState(jobs = []) {
+    const sum = window.MGQueue.summarize(jobs);
+    homeDownloadsWrap.hidden = sum.totalCount === 0;
+    homeDownloadsSummary.textContent = sum.text;
+    downloadsSummary.textContent = sum.text;
+    downloadsCancelAll.disabled = sum.activeCount + sum.queuedCount === 0;
+    downloadsClearFinished.disabled = sum.finishedCount === 0;
+    queueController.render(jobs);
+  }
+
+  function refreshDownloadsQueue() {
+    chrome.runtime.sendMessage({ action: "getDownloads" })
+      .then(res => applyDownloadsState(res?.jobs || []))
+      .catch(() => {});
+  }
+
   chrome.runtime.onMessage.addListener(message => {
     if (message.action === "downloadStatus") {
       receivedUpdate = true;
       renderDownload(message.state);
+    } else if (message.action === "downloadsUpdated") {
+      applyDownloadsState(message.jobs || []);
     }
   });
+  refreshDownloadsQueue();
 
   chrome.runtime.sendMessage({ action: "getDownloadStatus" }).then(state => {
     if (!receivedUpdate && (state?.running || state?.file)) renderDownload(state);

@@ -6,9 +6,11 @@
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="layout.css">
   <link rel="stylesheet" href="dropdown.css">
+  <link rel="stylesheet" href="queue.css">
   <script src="config.js" defer></script>
   <script src="ui.js" defer></script>
   <script src="dropdown.js" defer></script>
+  <script src="queue.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
 <body class="popup">
@@ -234,6 +236,17 @@
         <span id="update-text" class="truncate">Update available</span>
       </button>
       <button id="update-dismiss" type="button" aria-label="Dismiss update notice" title="Dismiss" class="btn-tactile p-0.5 rounded shrink-0" style="color: var(--text-muted);" data-icon="x"></button>
+    </div>
+
+    <!-- Downloads queue summary row (shown only when list is non-empty) -->
+    <div id="home-downloads-wrap" hidden class="px-4 py-2.5" style="border-top: 1px solid var(--border-subtle);">
+      <button id="home-downloads-row" type="button" class="mgq-home-row">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="w-6 h-6 rounded-lg flex items-center justify-center shrink-0" style="background: var(--accent-soft); color: var(--accent-text);" data-icon="download"></span>
+          <span id="home-downloads-summary" class="truncate">Downloads</span>
+        </span>
+        <span class="shrink-0" style="color: var(--text-muted);" data-icon="chevronRight"></span>
+      </button>
     </div>
 
     <!-- Footer -->
@@ -466,5 +479,32 @@
       <button id="welcome-check" type="button" class="btn-tactile px-3.5 py-1.5 rounded-xl text-white text-xs font-semibold shadow-sm" style="background-color: var(--accent);">Check companion</button>
     </div>
   </div>
+  <!-- Downloads Queue View (inside popup) -->
+  <div id="view-downloads" hidden class="mgq-root w-full theme-transition overflow-hidden">
+    <div class="px-4 py-3 flex items-center justify-between gap-2" style="border-bottom: 1px solid var(--divider);">
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="downloads-back" type="button" aria-label="Back" class="btn-tactile w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle); color: var(--text-primary);">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="19" y1="12" x2="5" y2="12"/>
+            <polyline points="12 19 5 12 12 5"/>
+          </svg>
+        </button>
+        <div class="min-w-0">
+          <h3 class="text-sm font-semibold leading-tight truncate" style="color: var(--q-text);">Downloads</h3>
+          <p id="downloads-summary" class="text-[11px] font-medium leading-tight truncate" style="color: var(--q-text-sub);">All clear</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button id="downloads-cancel-all" type="button" class="mgq-btn-cancel-all">Cancel all</button>
+        <button id="downloads-clear-finished" type="button" class="mgq-btn-clear">Clear finished</button>
+      </div>
+    </div>
+    <div class="mgq-list-wrap">
+      <div id="downloads-fade-top" class="mgq-fade-top"></div>
+      <div id="downloads-list" class="mgq-list" role="list" aria-label="Download queue"></div>
+      <div id="downloads-fade-bottom" class="mgq-fade-bottom"></div>
+    </div>
+  </div>
+
 </body>
 </html>

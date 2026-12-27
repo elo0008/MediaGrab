@@ -78,8 +78,17 @@ about setup.
   to inspect a cover. Instagram Reels and some streams do not offer a playable
   viewer link. Signed media links can expire.
 - The menu also offers **Copy image**, **Copy URL** and, where available,
-  **Copy timestamped URL**. The popup shows download progress, cancellation
-  and history. Removing a history entry leaves the saved file on disk.
+  **Copy timestamped URL**. MediaGrab supports **multiple downloads** at once
+  (up to 3 active simultaneously, with additional items queued in order).
+  A summary row in the popup opens the **Downloads** queue view with per-item
+  progress, **Cancel**, **Cancel all** (two-click confirm), **Retry**, **Clear
+  finished**, and remove. Tabs that start a download show a compact bottom-right
+  card that expands upward into the full queue list, shows whole-batch progress
+  (`X of Y done`), auto-fades after 6 s when all items save (paused while
+  hovered or expanded), and stays open with a close button when failures remain.
+  Active and queued downloads survive popup closes; closing Chrome itself clears
+  in-flight session state (completed files stay in history and on disk).
+  Removing a history or queue entry leaves the saved file on disk.
 
 ## Save a gallery or carousel
 

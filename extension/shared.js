@@ -106,8 +106,276 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   }
 
   const { el, icon, button, surface } = UI;
+
+  // Part C: On-page compact expandable download queue card (inside closed shadow DOM)
+  let queueWidget = null;
+  let queueExpanded = false;
+  let hasTabQueue = false;
+  let widgetDismissed = false;
+  let widgetHovered = false;
+  let autoFadeTimer = null;
+  let autoRemoveTimer = null;
+  let lastJobCount = 0;
+
+  function clearWidgetTimers() {
+    if (autoFadeTimer) { clearTimeout(autoFadeTimer); autoFadeTimer = null; }
+    if (autoRemoveTimer) { clearTimeout(autoRemoveTimer); autoRemoveTimer = null; }
+    if (queueWidget?.box) queueWidget.box.classList.remove("is-fading");
+  }
+
+  function hideQueueWidget() {
+    clearWidgetTimers();
+    queueExpanded = false;
+    if (queueWidget?.host.isConnected) {
+      queueWidget.host.remove();
+      queueWidget = null;
+    }
+  }
+
+  function scheduleAllSavedFade() {
+    clearWidgetTimers();
+    if (!queueWidget || queueExpanded || widgetHovered) return;
+    autoFadeTimer = setTimeout(() => {
+      autoFadeTimer = null;
+      if (!queueWidget || queueExpanded || widgetHovered) return;
+      queueWidget.box.classList.add("is-fading");
+      autoRemoveTimer = setTimeout(() => {
+        autoRemoveTimer = null;
+        if (!queueWidget || queueExpanded || widgetHovered) return;
+        widgetDismissed = true;
+        hideQueueWidget();
+      }, 300);
+    }, 6000);
+  }
+
+  function setQueueExpanded(next) {
+    if (!queueWidget) return;
+    queueExpanded = Boolean(next);
+    if (queueExpanded) {
+      clearWidgetTimers();
+      queueWidget.expanded.hidden = false;
+      queueWidget.expanded.classList.add("is-mounted");
+      void queueWidget.expanded.offsetHeight;
+      queueWidget.expanded.classList.add("is-open");
+      queueWidget.expanded.setAttribute("aria-hidden", "false");
+    } else {
+      queueWidget.expanded.classList.remove("is-open");
+      queueWidget.expanded.setAttribute("aria-hidden", "true");
+      const ref = queueWidget.expanded;
+      setTimeout(() => {
+        if (!queueExpanded && ref) {
+          ref.classList.remove("is-mounted");
+          ref.hidden = true;
+        }
+      }, 200);
+      if (queueWidget.lastSum?.activeCount === 0 && queueWidget.lastSum?.queuedCount === 0 &&
+          queueWidget.lastSum?.failedCount === 0 && queueWidget.lastSum?.savedCount > 0) {
+        scheduleAllSavedFade();
+      }
+    }
+    queueWidget.trigger.setAttribute("aria-expanded", String(queueExpanded));
+    queueWidget.chevron.classList.toggle("is-open", queueExpanded);
+  }
+
+  function ensureQueueWidget() {
+    if (queueWidget?.host.isConnected) return queueWidget;
+    const { host, box } = surface("mgq-widget", true);
+    host.style.cssText = "all:initial!important;position:fixed!important;inset:0!important;pointer-events:none!important;z-index:2147483647!important;background:none!important;border:0!important;box-shadow:none!important";
+    for (const name of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+      box.addEventListener(name, e => e.stopPropagation());
+    }
+    box.addEventListener("pointerenter", () => {
+      widgetHovered = true;
+      clearWidgetTimers();
+    });
+    box.addEventListener("pointerleave", () => {
+      widgetHovered = false;
+      if (queueWidget?.lastSum?.activeCount === 0 && queueWidget.lastSum?.queuedCount === 0 &&
+          queueWidget.lastSum?.failedCount === 0 && queueWidget.lastSum?.savedCount > 0) {
+        scheduleAllSavedFade();
+      }
+    });
+
+    const expanded = el("div", "mgq-expanded");
+    expanded.hidden = true;
+    expanded.style.display = "none";
+    expanded.setAttribute("aria-hidden", "true");
+    // Remove inline display:none only while mounted/open so unstyled shadow CSS never shows an empty box.
+    const syncExpandedInlineDisplay = () => {
+      expanded.style.display = expanded.hidden ? "none" : "";
+    };
+    const origSetExpanded = setQueueExpanded;
+
+    const expHead = el("div", "mgq-expanded-head");
+    const expSummary = el("p", "mgq-expanded-summary", "Downloads");
+    const expActions = el("div", "mgq-actions");
+    const cancelAllBtn = el("button", "mgq-btn-cancel-all", "Cancel all");
+    cancelAllBtn.type = "button";
+    const clearBtn = el("button", "mgq-btn-clear", "Clear finished");
+    clearBtn.type = "button";
+    const collapseBtn = el("button", "mgq-icon-btn");
+    collapseBtn.type = "button";
+    collapseBtn.setAttribute("aria-label", "Collapse downloads");
+    collapseBtn.append(window.MGQueue.makeIcon("chevronDown"));
+    expActions.append(cancelAllBtn, clearBtn, collapseBtn);
+    expHead.append(expSummary, expActions);
+
+    const listWrap = el("div", "mgq-list-wrap");
+    const fadeTop = el("div", "mgq-fade-top");
+    const listEl = el("div", "mgq-list");
+    listEl.setAttribute("role", "list");
+    listEl.setAttribute("aria-label", "Downloads");
+    const fadeBottom = el("div", "mgq-fade-bottom");
+    listWrap.append(fadeTop, listEl, fadeBottom);
+    expanded.append(expHead, listWrap);
+
+    const trigger = el("div", "mgq-compact");
+    trigger.setAttribute("role", "button");
+    trigger.tabIndex = 0;
+    trigger.setAttribute("aria-expanded", "false");
+    const row = el("div", "mgq-row");
+    row.style.width = "100%";
+    const badge = el("div", "mgq-badge is-dl");
+    badge.append(window.MGQueue.makeIcon("download"));
+    const textWrap = el("div", "mgq-text");
+    const titleEl = el("p", "mgq-title", "Downloading");
+    const subEl = el("p", "mgq-meta is-mono", "");
+    textWrap.append(titleEl, subEl);
+    const closeBtn = el("button", "mgq-compact-close");
+    closeBtn.type = "button";
+    closeBtn.hidden = true;
+    closeBtn.title = "Hide download card";
+    closeBtn.setAttribute("aria-label", "Hide download card");
+    closeBtn.append(window.MGQueue.makeIcon("x"));
+    const chevron = window.MGQueue.makeIcon("chevronUp", "mgq-chevron");
+    row.append(badge, textWrap, closeBtn, chevron);
+
+    const track = el("div", "mgq-bar-track");
+    const barFill = el("div", "mgq-bar-fill");
+    track.append(barFill);
+    trigger.append(row, track);
+
+    box.append(expanded, trigger);
+
+    const listCtrl = window.MGQueue.createListController({
+      container: listEl,
+      fadeTop,
+      fadeBottom,
+      onAction: (action, job) => {
+        if (action === "cancel") chrome.runtime.sendMessage({ action: "cancel", id: job.id });
+        else if (action === "retry") chrome.runtime.sendMessage({ action: "retryDownload", id: job.id, async: true });
+        else if (action === "remove") chrome.runtime.sendMessage({ action: "removeDownload", id: job.id });
+        else if (action === "folder") chrome.runtime.sendMessage({ action: "show", file: job.file });
+        else if (action === "trim" && job.file?.path) {
+          chrome.runtime.sendMessage({ action: "openEditor", path: job.file.path })
+            .then(reply => { if (reply?.error) show(reply.error); })
+            .catch(() => show("Could not reach MediaGrab. Refresh this page and try again."));
+        }
+      },
+    });
+
+    const toggle = () => {
+      const next = !queueExpanded;
+      if (next) expanded.style.display = "flex";
+      origSetExpanded(next);
+      if (!next) setTimeout(syncExpandedInlineDisplay, 210);
+    };
+    trigger.addEventListener("click", toggle);
+    trigger.addEventListener("keydown", e => {
+      if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); }
+    });
+    collapseBtn.addEventListener("click", () => {
+      origSetExpanded(false);
+      setTimeout(syncExpandedInlineDisplay, 210);
+    });
+    closeBtn.addEventListener("click", e => {
+      e.stopPropagation();
+      widgetDismissed = true;
+      hideQueueWidget();
+    });
+    clearBtn.addEventListener("click", () => chrome.runtime.sendMessage({ action: "clearFinished" }));
+    window.MGQueue.wireConfirmCancelAll(cancelAllBtn, () => chrome.runtime.sendMessage({ action: "cancelAll" }));
+
+    queueWidget = {
+      host, box, expanded, expSummary, cancelAllBtn, clearBtn, closeBtn,
+      trigger, badge, titleEl, subEl, chevron, track, barFill, listCtrl, lastSum: null,
+    };
+    return queueWidget;
+  }
+
+  function renderOnPageQueue(jobs, batch = null) {
+    if (!window.MGQueue) return;
+    if (!Array.isArray(jobs) || !jobs.length) {
+      lastJobCount = 0;
+      widgetDismissed = false;
+      hideQueueWidget();
+      return;
+    }
+    const activeNow = jobs.some(j => j.status === "active" || j.status === "queued");
+    if (jobs.length > lastJobCount || activeNow) {
+      if (activeNow && jobs.length > lastJobCount) widgetDismissed = false;
+    }
+    lastJobCount = jobs.length;
+    if (!hasTabQueue || widgetDismissed) return;
+
+    const w = ensureQueueWidget();
+    const sum = window.MGQueue.summarize(jobs, batch);
+    w.lastSum = sum;
+    w.expSummary.textContent = sum.text;
+    w.cancelAllBtn.disabled = sum.activeCount + sum.queuedCount === 0;
+    w.clearBtn.disabled = sum.finishedCount === 0;
+    w.closeBtn.hidden = !(sum.activeCount === 0 && sum.queuedCount === 0 && sum.failedCount > 0);
+    w.listCtrl.render(jobs);
+
+    // Update compact trigger pill in place
+    w.badge.className = "mgq-badge";
+    if (sum.activeCount > 0) {
+      clearWidgetTimers();
+      w.badge.classList.add("is-dl");
+      w.badge.replaceChildren(window.MGQueue.makeIcon("download"));
+      w.titleEl.textContent = `${sum.activeCount} downloading`;
+      w.subEl.textContent = sum.compactSub;
+      w.track.hidden = false;
+      w.barFill.style.width = `${sum.batchPct}%`;
+    } else if (sum.queuedCount > 0) {
+      clearWidgetTimers();
+      w.badge.classList.add("is-queued");
+      w.badge.replaceChildren(window.MGQueue.makeIcon("clock"));
+      w.titleEl.textContent = `${sum.queuedCount} queued`;
+      w.subEl.textContent = "Waiting to start…";
+      w.track.hidden = true;
+    } else if (sum.failedCount > 0) {
+      clearWidgetTimers();
+      w.badge.classList.add("is-failed");
+      w.badge.replaceChildren(window.MGQueue.makeIcon("alert"));
+      w.titleEl.textContent = `${sum.failedCount} failed`;
+      w.subEl.textContent = sum.savedCount > 0 ? `${sum.savedCount} saved · Click to retry` : "Click to retry";
+      w.track.hidden = true;
+    } else {
+      w.badge.classList.add("is-saved");
+      w.badge.replaceChildren(window.MGQueue.makeIcon("check"));
+      w.titleEl.textContent = `${sum.savedCount} saved`;
+      w.subEl.textContent = "All downloads complete";
+      w.track.hidden = true;
+      scheduleAllSavedFade();
+    }
+  }
+
+  // Outside-click close works cleanly even with closed shadow DOM via composedPath().
+  document.addEventListener("pointerdown", e => {
+    if (queueExpanded && queueWidget && !e.composedPath().includes(queueWidget.host)) {
+      setQueueExpanded(false);
+    }
+  }, true);
+
   chrome.runtime?.onMessage?.addListener(message => {
-    if (pending && message.action === "downloadStatus") show(message.state.text);
+    if (message.action === "downloadsUpdated") {
+      hasTabQueue = true;
+      if (notice?.host.isConnected && notice.running) notice.host.remove();
+      renderOnPageQueue(message.jobs || [], message.batch || null);
+      return;
+    }
+    if (pending && message.action === "downloadStatus" && !hasTabQueue) show(message.state.text);
   });
 
   let cancelBatch = false;
@@ -222,18 +490,18 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   async function perform(media, open, readFrame) {
     if (missing && media.type === "video" && (!open || ["x","instagram"].includes(media.site))) return lockedPanel();
     if (!media.url) return show(media.missing);
-    if (!open && pending) return;
-    if (!open) {
-      pending = true;
-      show("Downloading...");
-    }
     let result, file;
     try {
       const action = open ? "openMedia" : media.type === "image" ? "downloadImage" : "download";
-      const reply = await chrome.runtime.sendMessage({ action, ...media });
-      if (reply.opened) return;
-      file = reply.file;
-      result = reply.saved ? "Saved" : reply.error;
+      if (!open) {
+        hasTabQueue = true;
+        widgetDismissed = false;
+      }
+      const reply = await chrome.runtime.sendMessage({ action, ...media, ...(open ? {} : { async: true }) });
+      if (reply?.opened) return;
+      if (!open && reply?.ok && reply?.id) return;
+      file = reply?.file;
+      result = reply?.saved ? "Saved" : reply?.error;
       if (!result || (!["x", "instagram"].includes(media.site) && /ERROR:|Traceback|HTTP Error/i.test(result))) {
         result = "Could not download this video. Check the companion log for details.";
       }
@@ -241,7 +509,6 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       console.error("MediaGrab sendMessage error:", error);
       result = "Could not reach MediaGrab. Refresh this page and try again.";
     }
-    if (!open) pending = false;
     if (readFrame && result === "Thumbnail unavailable.") {
       return show(result, null, () => saveFrame(readFrame), "Save current frame");
     }
@@ -422,11 +689,11 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   }
 
   async function performAll(items, postName, allowIncomplete = false) {
-    if (pending || !Array.isArray(items) || items.length < 2) return;
-    pending = true;
+    if (!Array.isArray(items) || items.length < 2) return;
     cancelBatch = false;
+    hasTabQueue = true;
+    widgetDismissed = false;
     const total = items.length;
-    show(`Preparing ZIP (0 of ${total})...`);
     let result = "Could not create ZIP.";
     let file;
     try {
@@ -435,9 +702,10 @@ function installMediaMenu(resolveMedia, onHeldChange) {
         items,
         name: postName || "MediaGrab_post",
         allowIncomplete,
+        async: true,
       });
+      if (reply?.ok && reply?.id) return;
       if (reply?.incomplete) {
-        pending = false;
         showIncomplete(
           reply.missing || [],
           reply.included || 0,
@@ -458,7 +726,6 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       console.error("MediaGrab downloadAll error:", error);
       result = "Could not reach MediaGrab. Refresh this page and try again.";
     }
-    pending = false;
     show(result, file, !file && !cancelBatch && result !== "Cancelled" ? () => performAll(items, postName, false) : null);
   }
 

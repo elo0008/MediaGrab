@@ -50,6 +50,7 @@ const UI = (() => {
   });
   chrome.storage?.local?.get("theme").then(s => { theme = s?.theme || "system"; apply(); });
   const sheet = new CSSStyleSheet();
+  const queueSheet = new CSSStyleSheet();
   function singleKeyName(code = "Backquote") {
     const keys = {Backquote:"\x60", Minus:"-", Equal:"=", BracketLeft:"[", BracketRight:"]",
       Backslash:"\\", Semicolon:";", Quote:"'", Comma:",", Period:".", Slash:"/", Space:"Space"};
@@ -116,8 +117,9 @@ const UI = (() => {
     const font = new FontFace("MediaGrabInter", "url(" + asset("InterVariable.woff2") + ")", {weight:"100 900"});
     document.fonts.add(font);
     fetch(asset("ui.css")).then(r => r.text()).then(css => sheet.replaceSync(css));
+    fetch(asset("queue.css")).then(r => r.text()).then(css => queueSheet.replaceSync(css));
   }
-  function surface(cls) {
+  function surface(cls, withQueue = false) {
     const host = el("div");
     const root = host.attachShadow({mode:"closed"});
     if (page) {
@@ -125,7 +127,13 @@ const UI = (() => {
       styles.rel = "stylesheet";
       styles.href = "ui.css";
       root.append(styles);
-    } else root.adoptedStyleSheets = [sheet];
+      if (withQueue) {
+        const qStyles = el("link");
+        qStyles.rel = "stylesheet";
+        qStyles.href = "queue.css";
+        root.append(qStyles);
+      }
+    } else root.adoptedStyleSheets = withQueue ? [sheet, queueSheet] : [sheet];
     const box = el("div", "mg " + cls);
     root.append(box);
     document.documentElement.append(host);

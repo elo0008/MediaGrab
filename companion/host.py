@@ -425,6 +425,8 @@ def download_reason(detail):
     if public_media.BLOCKED in detail:
         return public_media.BLOCKED
     message = re.sub(r"https?://\S+", "", detail.lower())
+    if "instagram sent an empty media response" in message:
+        return "Instagram didn't share this post without a login"
     if re.search(r"sign[ -]?in|log[ -]?in|authentication required|http error 401|private video", message):
         return "This media requires login or permission. Only public media is supported."
     if re.search(r"http error (403|429|451)|forbidden|rate.limit|captcha|access denied|geo.restricted|blocked", message):
@@ -702,7 +704,7 @@ def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""
         folder.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".media-grabber-", dir=folder) as staging:
             result = run_yt([
-                *yt, "--ignore-config", "--no-playlist", "--windows-filenames",
+                *yt, "--ignore-config", "--no-playlist", "--windows-filenames", "--trim-filenames", "120",
                 "--encoding", "utf-8", *options,
                 "-o", template,
                 "-f", selector, "-S", "res,vcodec:h264,acodec:aac",
@@ -953,7 +955,7 @@ def main():
         reply = {
             "versions": versions(),
             "downloadsRoot": str(downloads_folder()),
-            "capabilities": ["downloadAll", "pickFolder", "probe", "trim", "editor"],
+            "capabilities": ["downloadAll", "pickFolder", "probe", "trim", "editor", "queue"],
         }
         if FROZEN and release_update.due(ROOT):
             reply["updateDue"] = True
@@ -974,6 +976,7 @@ def main():
             reply = {"error": "Cancelled"}
     elif isinstance(request, dict) and request.get("action") == "downloadAll":
         report_progress = True
+        job_id = request.get("id")
         threading.Thread(target=listen, daemon=True).start()
         reply = download_all(
             request.get("items"),
@@ -983,14 +986,19 @@ def main():
         )
         if cancelled.is_set() and "path" not in reply:
             reply = {"error": "Cancelled"}
+        if isinstance(job_id, str) and job_id:
+            reply["id"] = job_id
     elif isinstance(request, dict) and request.get("action") == "download":
         report_progress = True
+        job_id = request.get("id")
         threading.Thread(target=listen, daemon=True).start()
         reply = download(request.get("url"), request.get("videoNumber"), request.get("mediaId"),
                          request.get("format", "best"), request.get("height", 0), request.get("folder", ""),
                          trim=request.get("trim"))
         if cancelled.is_set() and "path" not in reply:
             reply = {"error": "Cancelled"}
+        if isinstance(job_id, str) and job_id:
+            reply["id"] = job_id
     elif isinstance(request, dict) and request.get("action") == "publicImage":
         try:
             reply = public_media.image(request.get("url"), send)

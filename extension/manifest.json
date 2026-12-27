@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MediaGrab",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAw3VSfqbkNrH/sFtaFlxwI38kKdaMLONsc7fOZoFBZycO0MT1ECqszG4Bm1iM9LzLonxazB7NIFO5hbRy1opjKdgEmOEhBnv/Aqzf1p1Repb3v3GILCYtPqz1iQ3mVBCktyNw6GIEn+R9N1K+1psbcuOOP0xHDQQ/nDdOu+i8YF2bMB22hmwhxsfkSSfHojBux41GCzbbfcdxC6nVR93U3mBA3VdVRrNlqIKYZust5OGERzaEIw3AQPOBeC33V9BgumHYeKoHH+FY+De6X01KxynVEosLnNap9TQ42A2tOor85GXUF4BZGwAnl64ebaycEfW3GRzLKSPhxxHvguFzSQIDAQAB",
   "permissions": [
     "nativeMessaging",
@@ -39,6 +39,7 @@
       ],
       "js": [
         "ui.js",
+        "queue.js",
         "shared.js",
         "instagram.js"
       ],
@@ -63,6 +64,7 @@
       ],
       "js": [
         "ui.js",
+        "queue.js",
         "shared.js",
         "youtube.js"
       ],
@@ -74,6 +76,7 @@
       ],
       "js": [
         "ui.js",
+        "queue.js",
         "shared.js",
         "reddit.js"
       ],
@@ -85,6 +88,7 @@
       ],
       "js": [
         "ui.js",
+        "queue.js",
         "shared.js",
         "x.js"
       ],
@@ -108,6 +112,7 @@
     {
       "resources": [
         "ui.css",
+        "queue.css",
         "InterVariable.woff2"
       ],
       "matches": [
