@@ -156,15 +156,16 @@
 
   let savedFrameCard = null;
   function clearSavedFrameTimers(card) {
-    if (!card) return;
+    if (!card || card.closing) return;
     if (card.autoTimer) { clearTimeout(card.autoTimer); card.autoTimer = null; }
     if (card.fadeTimer) { clearTimeout(card.fadeTimer); card.fadeTimer = null; }
     card.box.classList.remove("is-fading");
     card.host.style.removeProperty("pointer-events");
   }
 
-  function dismissSavedFrameCard(card) {
+  function dismissSavedFrameCard(card, userInitiated = false) {
     if (!card || !card.host.isConnected) return;
+    if (userInitiated) card.closing = true;
     if (card.autoTimer) { clearTimeout(card.autoTimer); card.autoTimer = null; }
     if (card.fadeTimer) return;
     card.host.style.setProperty("pointer-events", "none", "important");
@@ -177,16 +178,18 @@
   }
 
   function scheduleSavedFrameFade(card) {
+    if (!card || card.closing) return;
     clearSavedFrameTimers(card);
-    if (!card || card.hovered || !card.host.isConnected) return;
+    if (card.hovered || !card.host.isConnected) return;
     card.autoTimer = setTimeout(() => {
       card.autoTimer = null;
-      if (!card.hovered) dismissSavedFrameCard(card);
+      if (!card.hovered && !card.closing) dismissSavedFrameCard(card, false);
     }, 8000);
   }
 
   function showSavedFrameCard(savedPath) {
     const { el, icon, button, surface } = UI;
+    if (savedFrameCard?.closing) savedFrameCard = null;
     const current = savedFrameCard?.host.isConnected ? savedFrameCard : (() => {
       const created = surface("toast stack");
       created.host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important";
@@ -194,14 +197,17 @@
       created.autoTimer = null;
       created.fadeTimer = null;
       created.hovered = false;
+      created.closing = false;
       for (const name of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
         created.box.addEventListener(name, e => e.stopPropagation());
       }
       created.box.addEventListener("pointerenter", () => {
+        if (created.closing) return;
         created.hovered = true;
         clearSavedFrameTimers(created);
       });
       created.box.addEventListener("pointerleave", () => {
+        if (created.closing) return;
         created.hovered = false;
         scheduleSavedFrameFade(created);
       });
@@ -228,7 +234,7 @@
       folderBtn.setAttribute("aria-label", "Show in folder");
       row.append(openBtn, folderBtn);
     }
-    const closeBtn = button("", () => dismissSavedFrameCard(current), "ghost toast-action", "x");
+    const closeBtn = button("", () => dismissSavedFrameCard(current, true), "ghost toast-action", "x");
     closeBtn.setAttribute("aria-label", "Dismiss");
     row.append(closeBtn);
 

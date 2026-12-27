@@ -113,18 +113,22 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   let hasTabQueue = false;
   let widgetDismissed = false;
   let widgetHovered = false;
+  let widgetClosing = false;
   let autoFadeTimer = null;
   let autoRemoveTimer = null;
   let lastJobCount = 0;
 
-  function clearWidgetTimers() {
+  function clearWidgetTimers(force = false) {
+    if (widgetClosing && !force) return;
     if (autoFadeTimer) { clearTimeout(autoFadeTimer); autoFadeTimer = null; }
     if (autoRemoveTimer) { clearTimeout(autoRemoveTimer); autoRemoveTimer = null; }
     if (queueWidget?.box) queueWidget.box.classList.remove("is-fading");
+    if (queueWidget?.host) queueWidget.host.style.setProperty("pointer-events", "none", "important");
   }
 
   function hideQueueWidget() {
-    clearWidgetTimers();
+    widgetClosing = false;
+    clearWidgetTimers(true);
     queueExpanded = false;
     if (queueWidget?.host.isConnected) {
       queueWidget.host.remove();
@@ -137,8 +141,10 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       if (dismiss) widgetDismissed = true;
       return;
     }
+    if (dismiss) widgetClosing = true;
     if (autoFadeTimer) { clearTimeout(autoFadeTimer); autoFadeTimer = null; }
     if (autoRemoveTimer) return;
+    queueWidget.host.style.setProperty("pointer-events", "none", "important");
     queueWidget.box.classList.add("is-fading");
     autoRemoveTimer = setTimeout(() => {
       autoRemoveTimer = null;
@@ -149,15 +155,16 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   }
 
   function scheduleAllSavedFade() {
+    if (widgetClosing) return;
     clearWidgetTimers();
     if (!queueWidget || queueExpanded || widgetHovered) return;
     autoFadeTimer = setTimeout(() => {
       autoFadeTimer = null;
-      if (!queueWidget || queueExpanded || widgetHovered) return;
+      if (!queueWidget || queueExpanded || widgetHovered || widgetClosing) return;
       queueWidget.box.classList.add("is-fading");
       autoRemoveTimer = setTimeout(() => {
         autoRemoveTimer = null;
-        if (!queueWidget || queueExpanded || widgetHovered) return;
+        if (!queueWidget || queueExpanded || widgetHovered || widgetClosing) return;
         widgetDismissed = true;
         hideQueueWidget();
       }, 200);
@@ -201,10 +208,12 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       box.addEventListener(name, e => e.stopPropagation());
     }
     box.addEventListener("pointerenter", () => {
+      if (widgetClosing) return;
       widgetHovered = true;
       clearWidgetTimers();
     });
     box.addEventListener("pointerleave", () => {
+      if (widgetClosing) return;
       widgetHovered = false;
       if (queueWidget?.lastSum?.activeCount === 0 && queueWidget.lastSum?.queuedCount === 0 &&
           queueWidget.lastSum?.failedCount === 0 && queueWidget.lastSum?.savedCount > 0) {
@@ -395,15 +404,16 @@ function installMediaMenu(resolveMedia, onHeldChange) {
 
   let cancelBatch = false;
   function clearNoticeTimers(current) {
-    if (!current) return;
+    if (!current || current.closing) return;
     if (current.timer) { clearTimeout(current.timer); current.timer = null; }
     if (current.fadeTimer) { clearTimeout(current.fadeTimer); current.fadeTimer = null; }
     current.box.classList.remove("is-fading");
     current.host.style.removeProperty("pointer-events");
   }
 
-  function dismissNotice(current) {
+  function dismissNotice(current, userInitiated = false) {
     if (!current || !current.host.isConnected) return;
+    if (userInitiated) current.closing = true;
     if (current.timer) { clearTimeout(current.timer); current.timer = null; }
     if (current.fadeTimer) return;
     current.host.style.setProperty("pointer-events", "none", "important");
@@ -416,16 +426,17 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   }
 
   function scheduleNoticeAutoHide(current) {
+    if (!current || current.closing) return;
     clearNoticeTimers(current);
-    if (!current || current.running || current.hovered || !current.host.isConnected) return;
+    if (current.running || current.hovered || !current.host.isConnected) return;
     current.timer = setTimeout(() => {
       current.timer = null;
-      if (!current.running && !current.hovered) dismissNotice(current);
+      if (!current.running && !current.hovered && !current.closing) dismissNotice(current, false);
     }, 8000);
   }
 
   function show(text, file, retry, retryLabel = 'Retry') {
-    if (pending && notice?.host.isConnected && notice.running) {
+    if (pending && notice?.host.isConnected && notice.running && !notice.closing) {
       clearNoticeTimers(notice);
       notice.label.textContent = text;
       notice.label.title = text;
@@ -433,6 +444,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       notice.box.querySelector("progress").replaceWith(progress);
       return;
     }
+    if (notice?.closing) notice = null;
     // Replace the progress row in place so completion never creates a second card.
     const current = notice?.host.isConnected ? notice : surface("toast stack");
     notice = current;
@@ -477,7 +489,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       row.append(retryBtn);
     }
     if (!pending) {
-      const close = button("", () => dismissNotice(current), "ghost toast-action", "x");
+      const close = button("", () => dismissNotice(current, true), "ghost toast-action", "x");
       close.setAttribute("aria-label", "Dismiss");
       row.append(close);
     }
@@ -487,10 +499,12 @@ function installMediaMenu(resolveMedia, onHeldChange) {
         box.addEventListener(name, e => e.stopPropagation());
       }
       box.addEventListener("pointerenter", () => {
+        if (current.closing) return;
         current.hovered = true;
         clearNoticeTimers(current);
       });
       box.addEventListener("pointerleave", () => {
+        if (current.closing) return;
         current.hovered = false;
         scheduleNoticeAutoHide(current);
       });
