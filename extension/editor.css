@@ -1560,7 +1560,7 @@ input[type="range"]::-webkit-slider-thumb {
   pointer-events: none;
   opacity: 0;
   transform: translateY(8px);
-  transition: opacity 150ms ease, transform 150ms ease;
+  transition: opacity 200ms ease, transform 200ms ease;
   background: var(--ed-text);
   color: var(--ed-bg);
   font-size: 12px;

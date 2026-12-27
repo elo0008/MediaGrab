@@ -1,8 +1,10 @@
 (() => {
   const endpointRe = /^\/(?:graphql\/query\/?|api\/graphql\/?|api\/v1\/)/i;
   const codeRe = /^[\w-]{4,64}$/;
+  const pkRe = /^\d{6,30}$/;
   const cdnRe = /^(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)$/;
   const buffer = new Map();
+  const storyBuffer = new Map();
 
   function recordEntries(entries) {
     for (const { code, url } of entries) {
@@ -16,51 +18,153 @@
     } catch {}
   }
 
-  // Replay buffered covers once the isolated content script attaches its listener.
+  function recordStories(entries) {
+    for (const entry of entries) {
+      if (storyBuffer.size >= 500 && !storyBuffer.has(entry.pk)) {
+        storyBuffer.delete(storyBuffer.keys().next().value);
+      }
+      storyBuffer.set(entry.pk, entry);
+    }
+    try {
+      window.postMessage({ source: "mediagrab-ig-stories", entries }, location.origin);
+    } catch {}
+  }
+
+  const STORY_PK_ATTR = "data-mg-ig-story-pk";
+
+  function findActiveStoryMedia() {
+    const cx = window.innerWidth / 2;
+    const cy = window.innerHeight / 2;
+    const isMainRect = el => {
+      const r = el.getBoundingClientRect();
+      return r.width >= 200 && r.height >= 200 &&
+        r.left <= cx && cx < r.right && r.top <= cy && cy < r.bottom;
+    };
+    const vids = [...document.querySelectorAll("video")].filter(isMainRect);
+    if (vids.length === 1) return vids[0];
+    if (vids.length > 1) return vids.find(v => !v.paused) || null;
+    const imgs = [...document.querySelectorAll("img")].filter(el => {
+      if (!isMainRect(el)) return false;
+      const src = el.currentSrc || el.src || "";
+      return !src.includes("profile_pic");
+    });
+    return imgs.length === 1 ? imgs[0] : null;
+  }
+
+  function readStoryPkFromFiber(el) {
+    if (!el) return null;
+    const found = new Set();
+    let cur = el;
+    for (let depth = 0; cur && depth < 22; cur = cur.parentElement, depth++) {
+      const fKey = Object.keys(cur).find(k => k.startsWith("__reactFiber$") || k.startsWith("__reactProps$"));
+      let node = fKey ? cur[fKey] : null;
+      for (let step = 0; node && step < 16; step++) {
+        const p = node.memoizedProps || node;
+        if (p && typeof p === "object") {
+          const mid = p.mediaId;
+          if ((typeof mid === "string" || typeof mid === "number") && pkRe.test(String(mid))) {
+            found.add(String(mid));
+          }
+          const mpk = p.media?.pk;
+          if ((typeof mpk === "string" || typeof mpk === "number") && pkRe.test(String(mpk))) {
+            found.add(String(mpk));
+          }
+        }
+        node = node.return;
+      }
+      if (found.size) break;
+    }
+    // Only accept a single unambiguous pk (never guess if two disagree).
+    return found.size === 1 ? [...found][0] : null;
+  }
+
+  window.addEventListener("mediagrab-ig-story-pk", () => {
+    try {
+      document.documentElement.removeAttribute(STORY_PK_ATTR);
+      if (!/^\/stories\//.test(location.pathname)) return;
+      const pk = readStoryPkFromFiber(findActiveStoryMedia());
+      if (pk && pkRe.test(pk)) {
+        document.documentElement.setAttribute(STORY_PK_ATTR, pk);
+      }
+    } catch {
+      try { document.documentElement.removeAttribute(STORY_PK_ATTR); } catch {}
+    }
+  });
+
+  // Replay buffered covers and stories once the isolated content script attaches its listener.
   window.addEventListener("message", event => {
     if (event.source !== window || event.origin !== location.origin) return;
     if (!event.data || typeof event.data !== "object" || event.data.source !== "mediagrab-ig-ready") return;
-    if (!buffer.size) return;
-    try {
-      const entries = [...buffer.entries()].map(([code, url]) => ({ code, url }));
-      window.postMessage({ source: "mediagrab-ig-covers", entries }, location.origin);
-    } catch {}
+    if (buffer.size) {
+      try {
+        const entries = [...buffer.entries()].map(([code, url]) => ({ code, url }));
+        window.postMessage({ source: "mediagrab-ig-covers", entries }, location.origin);
+      } catch {}
+    }
+    if (storyBuffer.size) {
+      try {
+        window.postMessage({ source: "mediagrab-ig-stories", entries: [...storyBuffer.values()] }, location.origin);
+      } catch {}
+    }
   });
 
-  function validCover(raw) {
+  function validCdnUrl(raw, { rejectProfilePic = false, rejectManifest = false } = {}) {
     if (typeof raw !== "string" || !raw) return null;
     try {
       const u = new URL(raw);
       if (u.protocol !== "https:" || u.username || u.password || u.port) return null;
-      if (!cdnRe.test(u.hostname) || u.pathname.includes("profile_pic")) return null;
+      if (!cdnRe.test(u.hostname)) return null;
+      if (rejectProfilePic && u.pathname.includes("profile_pic")) return null;
+      if (rejectManifest && /\.mpd(?:$|\?)/i.test(u.pathname + u.search)) return null;
       return u.href;
     } catch {
       return null;
     }
   }
 
-  function pickCover(node) {
-    const candidates = node.image_versions2?.candidates;
-    if (Array.isArray(candidates) && candidates.length) {
-      let bestUrl = null;
-      let bestArea = -1;
-      for (const c of candidates) {
-        const url = validCover(c?.url);
-        if (!url) continue;
-        const area = (Number(c.width) || 0) * (Number(c.height) || 0);
-        if (area >= bestArea) {
-          bestArea = area;
-          bestUrl = url;
-        }
+  function validCover(raw) {
+    return validCdnUrl(raw, { rejectProfilePic: true });
+  }
+
+  function pickLargestImage(candidates) {
+    if (!Array.isArray(candidates) || !candidates.length) return null;
+    let bestUrl = null;
+    let bestArea = -1;
+    for (const c of candidates) {
+      const url = validCover(c?.url);
+      if (!url) continue;
+      const area = (Number(c.width) || 0) * (Number(c.height) || 0);
+      if (area >= bestArea) {
+        bestArea = area;
+        bestUrl = url;
       }
-      if (bestUrl) return bestUrl;
     }
-    return validCover(node.display_uri);
+    return bestUrl;
+  }
+
+  function pickProgressiveVideo(versions) {
+    if (!Array.isArray(versions) || !versions.length) return null;
+    let bestUrl = null;
+    let bestArea = -1;
+    for (const v of versions) {
+      const url = validCdnUrl(v?.url, { rejectProfilePic: true, rejectManifest: true });
+      if (!url) continue;
+      const area = (Number(v.width) || 0) * (Number(v.height) || 0);
+      if (area >= bestArea) {
+        bestArea = area;
+        bestUrl = url;
+      }
+    }
+    return bestUrl;
+  }
+
+  function pickCover(node) {
+    return pickLargestImage(node.image_versions2?.candidates) || validCover(node.display_uri);
   }
 
   function scanText(urlRaw, text) {
     if (typeof text !== "string" || text.length < 50) return;
-    if (!text.includes("image_versions2") && !text.includes("display_uri")) return;
+    if (!text.includes("image_versions2") && !text.includes("display_uri") && !text.includes("video_versions")) return;
     let pathname = "";
     try { pathname = new URL(urlRaw, location.href).pathname; } catch { return; }
     if (!endpointRe.test(pathname)) return;
@@ -71,10 +175,16 @@
 
     const entries = [];
     const seen = new Set();
+    const storyEntries = [];
+    const seenStories = new Set();
 
     function walk(node, depth) {
-      if (!node || typeof node !== "object" || depth > 18 || entries.length >= 120) return;
-      if (typeof node.code === "string" && codeRe.test(node.code) &&
+      if (!node || typeof node !== "object" || depth > 18) return;
+      if (entries.length >= 120 && storyEntries.length >= 120) return;
+
+      // Reels / post covers (existing behavior unchanged)
+      if (entries.length < 120 &&
+          typeof node.code === "string" && codeRe.test(node.code) &&
           (node.media_type === 2 || Array.isArray(node.video_versions)) &&
           !seen.has(node.code)) {
         const url = pickCover(node);
@@ -83,6 +193,26 @@
           entries.push({ code: node.code, url });
         }
       }
+
+      // Story items: product_type === "story" with numeric pk
+      if (storyEntries.length < 120 && node.product_type === "story") {
+        const pk = (typeof node.pk === "string" || typeof node.pk === "number") ? String(node.pk) : "";
+        if (pkRe.test(pk) && !seenStories.has(pk)) {
+          const videoUrl = pickProgressiveVideo(node.video_versions);
+          const imageUrl = pickLargestImage(node.image_versions2?.candidates);
+          if (videoUrl || imageUrl) {
+            seenStories.add(pk);
+            storyEntries.push({
+              pk,
+              kind: videoUrl ? "video" : "image",
+              videoUrl: videoUrl || null,
+              imageUrl: imageUrl || null,
+              hasAudio: node.has_audio === true,
+            });
+          }
+        }
+      }
+
       if (Array.isArray(node)) {
         for (let i = 0; i < node.length; i++) walk(node[i], depth + 1);
       } else {
@@ -94,6 +224,7 @@
 
     try { walk(data, 0); } catch { return; }
     if (entries.length) recordEntries(entries);
+    if (storyEntries.length) recordStories(storyEntries);
   }
 
   try {

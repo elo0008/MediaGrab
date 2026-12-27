@@ -69,6 +69,7 @@
     prepPillShowTimer: null,
     prepPillHideTimer: null,
     exportMaxPct: 0,
+    savingFrame: false,
   };
 
   const els = {
@@ -115,6 +116,7 @@
     iconPause: document.getElementById("icon-pause"),
     timeCurrent: document.getElementById("time-current"),
     timeTotal: document.getElementById("time-total"),
+    btnSaveFrame: document.getElementById("btn-save-frame"),
     iconVolOn: document.getElementById("icon-vol-on"),
     iconVolOff: document.getElementById("icon-vol-off"),
     volumeSlider: document.getElementById("volume-slider"),
@@ -151,6 +153,87 @@
   });
   document.getElementById("format-select-mount").append(formatDropdown.el);
   els.formatSelect = formatDropdown;
+
+  let savedFrameCard = null;
+  function clearSavedFrameTimers(card) {
+    if (!card) return;
+    if (card.autoTimer) { clearTimeout(card.autoTimer); card.autoTimer = null; }
+    if (card.fadeTimer) { clearTimeout(card.fadeTimer); card.fadeTimer = null; }
+    card.box.classList.remove("is-fading");
+  }
+
+  function dismissSavedFrameCard(card) {
+    if (!card || !card.host.isConnected) return;
+    if (card.autoTimer) { clearTimeout(card.autoTimer); card.autoTimer = null; }
+    if (card.fadeTimer) return;
+    card.box.classList.add("is-fading");
+    card.fadeTimer = setTimeout(() => {
+      card.fadeTimer = null;
+      card.host.remove();
+      if (savedFrameCard === card) savedFrameCard = null;
+    }, 200);
+  }
+
+  function scheduleSavedFrameFade(card) {
+    clearSavedFrameTimers(card);
+    if (!card || card.hovered || !card.host.isConnected) return;
+    card.autoTimer = setTimeout(() => {
+      card.autoTimer = null;
+      if (!card.hovered) dismissSavedFrameCard(card);
+    }, 8000);
+  }
+
+  function showSavedFrameCard(savedPath) {
+    const { el, icon, button, surface } = UI;
+    const current = savedFrameCard?.host.isConnected ? savedFrameCard : (() => {
+      const created = surface("toast stack");
+      created.host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important";
+      created.box.style.pointerEvents = "auto";
+      created.box.setAttribute("role", "status");
+      created.autoTimer = null;
+      created.fadeTimer = null;
+      created.hovered = false;
+      for (const name of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+        created.box.addEventListener(name, e => e.stopPropagation());
+      }
+      created.box.addEventListener("pointerenter", () => {
+        created.hovered = true;
+        clearSavedFrameTimers(created);
+      });
+      created.box.addEventListener("pointerleave", () => {
+        created.hovered = false;
+        scheduleSavedFrameFade(created);
+      });
+      return created;
+    })();
+    savedFrameCard = current;
+    clearSavedFrameTimers(current);
+
+    const fileName = savedPath ? (savedPath.split(/[\\/]/).pop() || "Frame saved") : "Frame saved";
+    const label = el("p", "small ellipsis", fileName);
+    label.title = savedPath || fileName;
+    const row = el(
+      "div",
+      "row",
+      el("span", "badge success", icon("check")),
+      el("div", "grow", el("h3", "", "Saved"), label)
+    );
+    if (savedPath) {
+      const openBtn = button("", () => state.port?.postMessage({ action: "open", path: savedPath }), "ghost toast-action", "external");
+      openBtn.title = "Open file";
+      openBtn.setAttribute("aria-label", "Open file");
+      const folderBtn = button("", () => state.port?.postMessage({ action: "show", path: savedPath }), "ghost toast-action", "folder");
+      folderBtn.title = "Show in folder";
+      folderBtn.setAttribute("aria-label", "Show in folder");
+      row.append(openBtn, folderBtn);
+    }
+    const closeBtn = button("", () => dismissSavedFrameCard(current), "ghost toast-action", "x");
+    closeBtn.setAttribute("aria-label", "Dismiss");
+    row.append(closeBtn);
+
+    current.box.replaceChildren(row);
+    scheduleSavedFrameFade(current);
+  }
 
   let toastTimer;
   function showToast(msg) {
@@ -926,7 +1009,26 @@
   document.getElementById("btn-show-folder").onclick = () => {
     if (state.lastSavedPath) state.port?.postMessage({ action: "show", path: state.lastSavedPath });
   };
+  function saveCurrentFrame() {
+    if (!state.ready || state.isAudioOnly || state.uiState !== "ready" || state.savingFrame) return;
+    if (!state.port) return;
+    state.isPlaying = false;
+    els.video.pause();
+    updatePlayUI();
+    const t = Number.isFinite(els.video.currentTime) ? els.video.currentTime : state.currentTime;
+    state.savingFrame = true;
+    if (els.btnSaveFrame) els.btnSaveFrame.disabled = true;
+    try {
+      state.port.postMessage({ action: "saveFrame", timestamp: Math.max(0, Math.min(state.duration, t)) });
+    } catch {
+      state.savingFrame = false;
+      if (els.btnSaveFrame) els.btnSaveFrame.disabled = false;
+      showToast("Could not reach MediaGrab Companion");
+    }
+  }
+
   document.getElementById("btn-play").onclick = togglePlay;
+  if (els.btnSaveFrame) els.btnSaveFrame.onclick = saveCurrentFrame;
   document.getElementById("btn-mute").onclick = () => {
     state.isMuted = !state.isMuted;
     els.video.volume = state.isMuted ? 0 : state.volume;
@@ -985,6 +1087,11 @@
       e.preventDefault();
       const step = e.shiftKey ? 1.0 : (1 / (state.fps > 0 ? state.fps : 30));
       seekTo(clampToActiveTime(Math.min(state.duration, state.currentTime + step), 1));
+    } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!state.isAudioOnly) {
+        e.preventDefault();
+        saveCurrentFrame();
+      }
     }
   });
 
@@ -1128,6 +1235,11 @@
         els.video.src = s.url;
         els.video.volume = state.volume;
         els.video.classList.toggle("hidden", state.isAudioOnly);
+        if (els.btnSaveFrame) {
+          els.btnSaveFrame.classList.toggle("hidden", state.isAudioOnly);
+          els.btnSaveFrame.disabled = false;
+        }
+        state.savingFrame = false;
         els.audioCanvas.classList.toggle("hidden", !state.isAudioOnly);
         els.audioBadge.classList.toggle("hidden", !state.isAudioOnly);
         if (state.isAudioOnly) {
@@ -1192,6 +1304,18 @@
       }
       if (msg.event === "exportError") {
         showError("Couldn’t export this file", msg.error || "Export failed. Your edits are still intact.", "export");
+        return;
+      }
+      if (msg.event === "frameSaved") {
+        state.savingFrame = false;
+        if (els.btnSaveFrame) els.btnSaveFrame.disabled = false;
+        showSavedFrameCard(msg.path || "");
+        return;
+      }
+      if (msg.event === "frameError") {
+        state.savingFrame = false;
+        if (els.btnSaveFrame) els.btnSaveFrame.disabled = false;
+        showToast(msg.error || "Could not save frame.");
         return;
       }
       if (msg.event === "cancelled") {

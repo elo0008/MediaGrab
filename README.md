@@ -45,9 +45,13 @@ about setup.
 - Hold the hotkey and right-click the image or video. Select a download
   action or **More formats**. **Download thumbnail** looks for available cover artwork.
   On Instagram, the extension reads the page’s own responses, in memory, to find
-  reel covers; it makes no extra requests and does not read or store cookies,
-  tokens, headers or messages. The separate Instagram **Save current frame**
-  option was tested with a sample video on a simulated page. Chrome can block frame capture.
+  reel covers and **Instagram Stories** (photo and video, for the story currently
+  on screen only, locked at click time so auto-advance cannot swap it); it makes
+  no extra requests and does not read or store cookies, tokens, headers or messages,
+  with no login workaround. Story videos use the best progressive file and are
+  checked with FFprobe for an audio track. The separate Instagram **Save current
+  frame** option was tested with a sample video on a simulated page. Chrome can
+  block frame capture.
 - For a link, paste a public URL in the popup and click **Download**.
   With the companion connected, MediaGrab probes the link's metadata (no
   download) to show the real available video qualities and audio options.
@@ -70,10 +74,13 @@ about setup.
   video or audio download card to edit a copy without changing the original
   (images, thumbnails, saved frames and ZIPs do not show the scissors icon). The editor opens
   in a new tab with real video/audio preview, timeline splitting, multi-range
-  removal, a smooth background scrubbing preview and accurate FFmpeg export.
-  The preview file is served strictly on this PC over `127.0.0.1` using a random
-  port and token, and the temporary session folder is deleted when the editor
-  tab closes (or on the next start).
+  removal, a smooth background scrubbing preview, accurate FFmpeg export, and
+  **Save this frame** (camera button beside play/pause or press **F**), which
+  pauses playback and extracts a full-resolution PNG from the original source file
+  (never overwriting existing files) with a Saved card offering **Open file** and
+  **Show in folder**. The preview file is served strictly on this PC over `127.0.0.1`
+  using a random port and token, and the temporary session folder is deleted when
+  the editor tab closes (or on the next start).
 - Use **Open in new tab** to view supported media or **Open thumbnail in new tab**
   to inspect a cover. Instagram Reels and some streams do not offer a playable
   viewer link. Signed media links can expire.
@@ -86,6 +93,8 @@ about setup.
   card that expands upward into the full queue list, shows whole-batch progress
   (`X of Y done`), auto-fades after 6 s when all items save (paused while
   hovered or expanded), and stays open with a close button when failures remain.
+  Download cards and the editor Saved card fade out smoothly over 200 ms on
+  dismissal or auto-hide (pausing while hovered and respecting reduced motion).
   Active and queued downloads survive popup closes; closing Chrome itself clears
   in-flight session state (completed files stay in history and on disk).
   Removing a history or queue entry leaves the saved file on disk.

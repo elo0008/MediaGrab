@@ -634,7 +634,7 @@ def trim_media(src, fmt, height, start, end):
     return out, out_ext
 
 
-def download(url, number=None, media_id=None, fmt="best", height=0, subfolder="", target_dir=None, trim=None):
+def download(url, number=None, media_id=None, fmt="best", height=0, subfolder="", target_dir=None, trim=None, verify_audio=False):
     if (not isinstance(fmt, str) or fmt not in {"best", *VIDEO_CODECS, *AUDIO_CODECS}
             or type(height) is not int or height not in (0, 144, 240, 360, 480, 720, 1080, 1440, 2160)):
         return {"error": "Unsupported format or resolution."}
@@ -724,6 +724,13 @@ def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""
                         ".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v", ".mp3", ".ogg",
                         ".m4a", ".aac", ".flac", ".opus", ".wav", ".ts", ".flv"}:
                     return {"error": "The link did not return supported media."}
+                if verify_audio:
+                    try:
+                        if not has_sound_and_video(src):
+                            return {"error": "This story video has no audio track."}
+                    except (OSError, subprocess.SubprocessError, ValueError):
+                        logging.exception("Could not verify story video audio track")
+                        return {"error": "Could not verify audio for this story video."}
                 name = src.name
                 if trim_range is not None:
                     try:
@@ -994,7 +1001,7 @@ def main():
         threading.Thread(target=listen, daemon=True).start()
         reply = download(request.get("url"), request.get("videoNumber"), request.get("mediaId"),
                          request.get("format", "best"), request.get("height", 0), request.get("folder", ""),
-                         trim=request.get("trim"))
+                         trim=request.get("trim"), verify_audio=bool(request.get("verifyAudio")))
         if cancelled.is_set() and "path" not in reply:
             reply = {"error": "Cancelled"}
         if isinstance(job_id, str) and job_id:

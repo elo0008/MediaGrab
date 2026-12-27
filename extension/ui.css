@@ -73,6 +73,7 @@ html,body,.mg,#entries{scrollbar-width:none;-ms-overflow-style:none}
 @keyframes mgToastEnter{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
 .menu,.panel{animation:mgEnter .18s cubic-bezier(.22,1,.36,1) both}
 .toast,.donation{animation:mgToastEnter .2s cubic-bezier(.22,1,.36,1) both}
+.mg.is-fading,.toast.is-fading{opacity:0!important;pointer-events:none!important;transition:opacity 200ms ease!important}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 :host{all:initial;position:fixed!important;z-index:2147483647!important;display:block!important;isolation:isolate!important}
 *{box-sizing:border-box}

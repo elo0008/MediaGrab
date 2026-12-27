@@ -45,6 +45,7 @@
             <div><kbd>Ctrl+Shift+Z</kbd><span>Redo</span></div>
             <div><kbd>← →</kbd><span>Step 1 frame</span></div>
             <div><kbd>Shift+← →</kbd><span>Jump 1 s</span></div>
+            <div><kbd>F</kbd><span>Save this frame</span></div>
           </div>
         </div>
         <button id="btn-close" type="button" class="ed-icon-btn" title="Close editor" aria-label="Close editor">
@@ -241,6 +242,12 @@
               <span> / </span>
               <span id="time-total">00:00.0</span>
             </div>
+            <button id="btn-save-frame" type="button" class="ed-icon-btn" title="Save this frame (F)" aria-label="Save this frame">
+              <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
+                <circle cx="12" cy="13" r="4"/>
+              </svg>
+            </button>
           </div>
           <div class="ed-volume">
             <button id="btn-mute" type="button" class="ed-icon-btn" title="Mute / Unmute" aria-label="Mute / Unmute">

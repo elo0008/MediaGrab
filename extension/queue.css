@@ -469,7 +469,8 @@
 
 .mgq-widget.is-fading {
   opacity: 0;
-  transition: opacity 280ms ease;
+  pointer-events: none !important;
+  transition: opacity 200ms ease;
 }
 
 .mgq-compact-close {
@@ -583,6 +584,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .mgq-widget,
   .mgq-item-wrap,
   .mgq-expanded,
   .mgq-compact,

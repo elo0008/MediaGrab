@@ -2,31 +2,68 @@
   const post = /^\/(?:[\w.]+\/)?(p|reel|reels|tv)\/([\w-]+)\/?$/;
   const cdn = /^(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)$/;
   const codePattern = /^[\w-]{4,64}$/;
+  const storyPkPattern = /^\d{6,30}$/;
+  const storyUrlPattern = /^\/stories\/(?!highlights\/)([^/]+)\/(\d{6,30})\/?$/;
   const capturedCovers = new Map();
+  const capturedStories = new Map();
 
-  // Receive shortcode -> cover URL from the MAIN-world passive observer.
-  // Treat all messages from the page as untrusted.
+  function validCdnUrl(value, rejectPathname) {
+    if (typeof value !== "string" || !URL.canParse(value)) return null;
+    let parsed;
+    try { parsed = new URL(value); } catch { return null; }
+    if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) return null;
+    if (!cdn.test(parsed.hostname)) return null;
+    if (rejectPathname && rejectPathname(parsed.pathname)) return null;
+    return parsed.href;
+  }
+
+  function storeLru(map, key, value) {
+    if (map.has(key)) map.delete(key);
+    else if (map.size >= 500) {
+      const oldest = map.keys().next().value;
+      map.delete(oldest);
+    }
+    map.set(key, value);
+  }
+
+  // Receive shortcode -> cover URL and story pk -> media URLs from the
+  // MAIN-world passive observer. Treat all messages from the page as untrusted.
   window.addEventListener("message", event => {
     if (event.source !== window || event.origin !== location.origin) return;
     const data = event.data;
-    if (!data || typeof data !== "object" || data.source !== "mediagrab-ig-covers" || !Array.isArray(data.entries)) return;
-    for (const entry of data.entries) {
-      if (!entry || typeof entry !== "object") continue;
-      const { code, url } = entry;
-      if (typeof code !== "string" || !codePattern.test(code)) continue;
-      if (typeof url !== "string" || !URL.canParse(url)) continue;
-      let parsed;
-      try { parsed = new URL(url); } catch { continue; }
-      if (parsed.protocol !== "https:" || parsed.username || parsed.password || parsed.port) continue;
-      if (!cdn.test(parsed.hostname) || parsed.pathname.includes("profile_pic")) continue;
-      if (capturedCovers.size >= 500 && !capturedCovers.has(code)) {
-        const oldest = capturedCovers.keys().next().value;
-        capturedCovers.delete(oldest);
+    if (!data || typeof data !== "object" || !Array.isArray(data.entries)) return;
+    if (data.source === "mediagrab-ig-covers") {
+      for (const entry of data.entries) {
+        if (!entry || typeof entry !== "object") continue;
+        const { code, url } = entry;
+        if (typeof code !== "string" || !codePattern.test(code)) continue;
+        const valid = validCdnUrl(url, p => p.includes("profile_pic"));
+        if (!valid) continue;
+        storeLru(capturedCovers, code, valid);
       }
-      capturedCovers.set(code, parsed.href);
+      return;
+    }
+    if (data.source === "mediagrab-ig-stories") {
+      for (const entry of data.entries) {
+        if (!entry || typeof entry !== "object") continue;
+        const { pk, kind, hasAudio } = entry;
+        if (typeof pk !== "string" || !storyPkPattern.test(pk)) continue;
+        if (kind !== "video" && kind !== "image") continue;
+        const videoUrl = entry.videoUrl ? validCdnUrl(entry.videoUrl, p => /\.mpd$/i.test(p)) : null;
+        const imageUrl = entry.imageUrl ? validCdnUrl(entry.imageUrl, p => p.includes("profile_pic")) : null;
+        if (kind === "video" && !videoUrl) continue;
+        if (kind === "image" && !imageUrl) continue;
+        storeLru(capturedStories, pk, {
+          pk,
+          kind,
+          videoUrl,
+          imageUrl,
+          hasAudio: hasAudio === true,
+        });
+      }
     }
   });
-  // Signal MAIN-world hook to replay any covers captured before this listener mounted.
+  // Signal MAIN-world hook to replay any covers/stories captured before this listener mounted.
   try { window.postMessage({ source: "mediagrab-ig-ready" }, location.origin); } catch {}
 
   function atPointer(node, event) {
@@ -330,7 +367,95 @@
   }, true);
   window.addEventListener("scroll", () => { if (held) updateCursor(); }, true);
 
+  function readStoryPkFromMainWorld() {
+    const attr = "data-mg-ig-story-pk";
+    try {
+      document.documentElement.removeAttribute(attr);
+      window.dispatchEvent(new CustomEvent("mediagrab-ig-story-pk"));
+      const value = document.documentElement.getAttribute(attr);
+      document.documentElement.removeAttribute(attr);
+      return typeof value === "string" && storyPkPattern.test(value) ? value : null;
+    } catch {
+      try { document.documentElement.removeAttribute(attr); } catch {}
+      return null;
+    }
+  }
+
+  function resolveStory(event) {
+    const urlMatch = location.pathname.match(storyUrlPattern);
+    let entry = null;
+    if (urlMatch) {
+      entry = capturedStories.get(urlMatch[2]) || null;
+    } else {
+      // No pk in the URL: ask the MAIN-world helper for the active story's pk from React fiber.
+      const fiberPk = readStoryPkFromMainWorld();
+      if (fiberPk) {
+        entry = capturedStories.get(fiberPk) || null;
+      }
+    }
+    if (!entry && !urlMatch) {
+      // Fallback: only accept a unique pathname match from the visible media element.
+      const path = event.composedPath();
+      const scope = path.find(el => el.matches?.('[role="dialog"], section, main')) || document;
+      const media = [...scope.querySelectorAll("video, img")].filter(el => atPointer(el, event));
+      const target = media.find(el => el instanceof HTMLVideoElement) || media.find(el => {
+        const valid = validCdnUrl(el.currentSrc || el.src, p => p.includes("profile_pic"));
+        return Boolean(valid);
+      });
+      if (!target) return;
+      const rawSrc = target.currentSrc || target.src || "";
+      const isVideoEl = target instanceof HTMLVideoElement;
+      const validSrc = validCdnUrl(rawSrc, p => isVideoEl ? /\.mpd$/i.test(p) : p.includes("profile_pic"));
+      if (!validSrc) return;
+      let targetPath;
+      try { targetPath = new URL(validSrc).pathname; } catch { return; }
+      const matches = [];
+      for (const candidate of capturedStories.values()) {
+        const candidateUrl = isVideoEl ? candidate.videoUrl : candidate.imageUrl;
+        if (!candidateUrl) continue;
+        try {
+          if (new URL(candidateUrl).pathname === targetPath) matches.push(candidate);
+        } catch {}
+      }
+      if (matches.length !== 1) return;
+      entry = matches[0];
+    }
+    if (!entry) return;
+    // Lock all fields at click time so auto-advance cannot swap the item.
+    const lockedPk = String(entry.pk);
+    const lockedKind = entry.kind;
+    const lockedVideoUrl = entry.videoUrl ? String(entry.videoUrl) : null;
+    const lockedImageUrl = entry.imageUrl ? String(entry.imageUrl) : null;
+    if (lockedKind === "video" && lockedVideoUrl) {
+      return {
+        type: "video",
+        site: "instagram",
+        story: true,
+        url: lockedVideoUrl,
+        postID: lockedPk,
+        videoNumber: 1,
+        title: "instagram_story_" + lockedPk,
+        hideOpenInNewTab: true,
+        verifyAudio: true,
+      };
+    }
+    if (lockedKind === "image" && lockedImageUrl) {
+      return {
+        type: "image",
+        site: "instagram",
+        story: true,
+        url: lockedImageUrl,
+        postID: lockedPk,
+        imageNumber: 1,
+        title: "instagram_story_" + lockedPk,
+      };
+    }
+  }
+
   installMediaMenu(event => {
+    if (/^\/stories\//.test(location.pathname)) {
+      return resolveStory(event);
+    }
     const path = event.composedPath();
     const link = path.find(el => el instanceof HTMLAnchorElement && post.test(el.pathname));
     const article = path.find(el => el.matches?.("article"));

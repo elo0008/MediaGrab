@@ -132,6 +132,22 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     }
   }
 
+  function fadeOutQueueWidget(dismiss = true) {
+    if (!queueWidget?.host.isConnected) {
+      if (dismiss) widgetDismissed = true;
+      return;
+    }
+    if (autoFadeTimer) { clearTimeout(autoFadeTimer); autoFadeTimer = null; }
+    if (autoRemoveTimer) return;
+    queueWidget.box.classList.add("is-fading");
+    autoRemoveTimer = setTimeout(() => {
+      autoRemoveTimer = null;
+      if (!queueWidget) return;
+      if (dismiss) widgetDismissed = true;
+      hideQueueWidget();
+    }, 200);
+  }
+
   function scheduleAllSavedFade() {
     clearWidgetTimers();
     if (!queueWidget || queueExpanded || widgetHovered) return;
@@ -144,7 +160,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
         if (!queueWidget || queueExpanded || widgetHovered) return;
         widgetDismissed = true;
         hideQueueWidget();
-      }, 300);
+      }, 200);
     }, 6000);
   }
 
@@ -290,8 +306,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     });
     closeBtn.addEventListener("click", e => {
       e.stopPropagation();
-      widgetDismissed = true;
-      hideQueueWidget();
+      fadeOutQueueWidget(true);
     });
     clearBtn.addEventListener("click", () => chrome.runtime.sendMessage({ action: "clearFinished" }));
     window.MGQueue.wireConfirmCancelAll(cancelAllBtn, () => chrome.runtime.sendMessage({ action: "cancelAll" }));
@@ -379,8 +394,37 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   });
 
   let cancelBatch = false;
+  function clearNoticeTimers(current) {
+    if (!current) return;
+    if (current.timer) { clearTimeout(current.timer); current.timer = null; }
+    if (current.fadeTimer) { clearTimeout(current.fadeTimer); current.fadeTimer = null; }
+    current.box.classList.remove("is-fading");
+  }
+
+  function dismissNotice(current) {
+    if (!current || !current.host.isConnected) return;
+    if (current.timer) { clearTimeout(current.timer); current.timer = null; }
+    if (current.fadeTimer) return;
+    current.box.classList.add("is-fading");
+    current.fadeTimer = setTimeout(() => {
+      current.fadeTimer = null;
+      current.host.remove();
+      if (notice === current) notice = null;
+    }, 200);
+  }
+
+  function scheduleNoticeAutoHide(current) {
+    clearNoticeTimers(current);
+    if (!current || current.running || current.hovered || !current.host.isConnected) return;
+    current.timer = setTimeout(() => {
+      current.timer = null;
+      if (!current.running && !current.hovered) dismissNotice(current);
+    }, 8000);
+  }
+
   function show(text, file, retry, retryLabel = 'Retry') {
     if (pending && notice?.host.isConnected && notice.running) {
+      clearNoticeTimers(notice);
       notice.label.textContent = text;
       notice.label.title = text;
       const progress = UI.progress(text);
@@ -391,10 +435,11 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     const current = notice?.host.isConnected ? notice : surface("toast stack");
     notice = current;
     const {host, box} = current;
-    clearTimeout(current.timer);
+    clearNoticeTimers(current);
     current.running = pending;
     box.style.removeProperty("border-color");
-    host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important";
+    host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important";
+    box.style.pointerEvents = "auto";
     box.setAttribute("role", "status");
     const label = current.label = el("p", "small" + (pending || file ? " ellipsis" : ""), text);
     label.title = file?.path || text;
@@ -431,7 +476,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       row.append(retryBtn);
     }
     if (!pending) {
-      const close = button("", () => host.remove(), "ghost toast-action", "x");
+      const close = button("", () => dismissNotice(current), "ghost toast-action", "x");
       close.setAttribute("aria-label", "Dismiss");
       row.append(close);
     }
@@ -440,10 +485,18 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       for (const name of ["pointerdown","mousedown","pointerup","mouseup","click"]) {
         box.addEventListener(name, e => e.stopPropagation());
       }
+      box.addEventListener("pointerenter", () => {
+        current.hovered = true;
+        clearNoticeTimers(current);
+      });
+      box.addEventListener("pointerleave", () => {
+        current.hovered = false;
+        scheduleNoticeAutoHide(current);
+      });
     }
     box.replaceChildren(row);
     if (pending) box.append(UI.progress(text));
-    else current.timer = setTimeout(() => host.remove(), 8000);
+    else scheduleNoticeAutoHide(current);
   }
 
   function lockedPanel() {

@@ -549,6 +549,94 @@ def start_media_server(serve_path, token, extra_routes=None):
     return server, url
 
 
+def _frame_timestamp_label(sec):
+    sec = max(0.0, float(sec))
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = int(sec % 60)
+    cs = int((sec - int(sec)) * 100)
+    if h > 0:
+        return f"{h:02d}-{m:02d}-{s:02d}.{cs:02d}"
+    return f"{m:02d}-{s:02d}.{cs:02d}"
+
+
+def extract_frame(host_mod, src, timestamp, meta, out_dir):
+    """Extract a full-resolution PNG frame at timestamp from the original source file."""
+    if not meta or not meta.get("hasVideo"):
+        return {"error": "This file has no video track."}
+    if isinstance(timestamp, bool) or not isinstance(timestamp, (int, float)):
+        return {"error": "Invalid frame timestamp."}
+    import math
+    t = float(timestamp)
+    if not math.isfinite(t):
+        return {"error": "Invalid frame timestamp."}
+    duration = float(meta.get("duration") or 0.0)
+    if t < 0.0:
+        t = 0.0
+    if duration > 0.0 and t > duration:
+        t = duration
+
+    out_dir = Path(out_dir).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    stem = Path(src).stem
+    base_name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", stem).strip()[:90] or "MediaGrab"
+    ts_label = _frame_timestamp_label(t)
+    out_stem = f"{base_name}_frame_{ts_label}"
+
+    ffmpeg_bin = host_mod.tool("ffmpeg.exe")
+    with tempfile.TemporaryDirectory(prefix=".media-grabber-frame-", dir=out_dir) as staging:
+        tmp_out = Path(staging) / "frame.png"
+        def run_ffmpeg(cmd):
+            return subprocess.run(
+                cmd, stdin=subprocess.DEVNULL, capture_output=True, timeout=60,
+                encoding="utf-8", errors="replace",
+            )
+
+        res = None
+        if duration > 0.0 and t < duration - 0.02:
+            # Place -ss after -i for frame-accurate decoding from the original source.
+            res = run_ffmpeg([
+                ffmpeg_bin, "-nostdin", "-loglevel", "error", "-y",
+                "-protocol_whitelist", "file,pipe",
+                "-i", str(src),
+                "-ss", f"{t:.3f}",
+                "-frames:v", "1",
+                str(tmp_out),
+            ])
+        if (res is None or res.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size == 0):
+            # At/past EOF (last frame): decode the final ~0.5s with -update 1 so the exact last frame wins.
+            if tmp_out.exists():
+                tmp_out.unlink(missing_ok=True)
+            res = run_ffmpeg([
+                ffmpeg_bin, "-nostdin", "-loglevel", "error", "-y",
+                "-protocol_whitelist", "file,pipe",
+                "-sseof", "-0.5",
+                "-i", str(src),
+                "-update", "1",
+                str(tmp_out),
+            ])
+        if res.returncode != 0 or not tmp_out.is_file() or tmp_out.stat().st_size == 0:
+            logging.error("Frame extraction failed: %s", res.stderr)
+            return {"error": "Could not extract this frame from the original video."}
+
+        dest = out_dir / f"{out_stem}.png"
+        counter = 0
+        while True:
+            try:
+                tmp_out.rename(dest)
+                break
+            except FileExistsError:
+                counter += 1
+                dest = out_dir / f"{out_stem} ({counter}).png"
+
+        return {
+            "path": str(dest),
+            "width": int(meta.get("width") or 0),
+            "height": int(meta.get("height") or 0),
+            "timestamp": round(t, 3),
+        }
+
+
 def run_edit_session(host_mod, initial_request):
     """Run an interactive native-messaging edit session until the editor tab closes."""
     def emit(msg):
@@ -562,6 +650,7 @@ def run_edit_session(host_mod, initial_request):
     active_cancel = threading.Event()
     export_thread = None
     prepare_thread = None
+    frame_thread = None
     folder = initial_request.get("folder") or ""
 
     def do_prepare():
@@ -775,6 +864,38 @@ def run_edit_session(host_mod, initial_request):
 
                 export_thread = threading.Thread(target=do_export, daemon=True)
                 export_thread.start()
+            if action == "saveFrame":
+                if not state_holder["ready"]:
+                    emit({"event": "frameError", "error": "Media is not ready yet."})
+                    continue
+                if frame_thread and frame_thread.is_alive():
+                    emit({"event": "frameError", "error": "A frame save is already running."})
+                    continue
+                timestamp = cmd.get("timestamp", 0)
+                frame_folder = cmd.get("folder", folder)
+                try:
+                    out_dir = host_mod.destination(frame_folder)
+                except ValueError as err:
+                    emit({"event": "frameError", "error": str(err)})
+                    continue
+
+                def do_save_frame():
+                    result = extract_frame(
+                        host_mod, state_holder["source_path"], timestamp, state_holder["meta"], out_dir,
+                    )
+                    if result.get("path"):
+                        emit({
+                            "event": "frameSaved",
+                            "path": result["path"],
+                            "width": result.get("width", 0),
+                            "height": result.get("height", 0),
+                            "timestamp": result.get("timestamp", 0),
+                        })
+                    else:
+                        emit({"event": "frameError", "error": result.get("error") or "Could not save frame."})
+
+                frame_thread = threading.Thread(target=do_save_frame, daemon=True)
+                frame_thread.start()
     finally:
         active_cancel.set()
         host_mod.cancelled.set()
@@ -782,6 +903,8 @@ def run_edit_session(host_mod, initial_request):
             prepare_thread.join(timeout=5)
         if export_thread and export_thread.is_alive():
             export_thread.join(timeout=5)
+        if frame_thread and frame_thread.is_alive():
+            frame_thread.join(timeout=5)
         server = server_holder["server"]
         if server:
             try:

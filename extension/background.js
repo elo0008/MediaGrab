@@ -407,7 +407,7 @@ async function launchCompanionDownload(job) {
   const h = handles.get(job.id);
   if (!h) return;
   const req = job.request || {};
-  let { url, videoNumber, mediaId, format, height, trim } = req;
+  let { url, videoNumber, mediaId, format, height, trim, verifyAudio } = req;
 
   try {
     const defaults = await chrome.storage.local.get({
@@ -481,6 +481,7 @@ async function launchCompanionDownload(job) {
     const folder = defaults.folder || "";
     const payload = { action: "download", id: job.id, url, videoNumber, mediaId, format, height, folder };
     if (trim) payload.trim = trim;
+    if (verifyAudio) payload.verifyAudio = true;
     port.postMessage(payload);
     h.portReady = true;
     if (h.cancelRequested) {
@@ -760,7 +761,7 @@ chrome.runtime.onConnect.addListener(port => {
           if (reply?.event === "error" || reply?.event === "cancelled") {
             gotTerminal = true;
           }
-          if (reply?.event === "exportDone" && reply.path) {
+          if ((reply?.event === "exportDone" || reply?.event === "frameSaved") && reply.path) {
             recordDownload({ path: reply.path });
           }
           safePost(reply);
@@ -1091,6 +1092,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         format: message.format,
         height: message.height,
         trim: message.trim,
+        verifyAudio: Boolean(message.verifyAudio),
       }, sender.tab?.id ?? null, isTab ? sendResponse : null);
       pumpQueue();
       if (!isTab) {
