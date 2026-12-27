@@ -160,12 +160,14 @@
     if (card.autoTimer) { clearTimeout(card.autoTimer); card.autoTimer = null; }
     if (card.fadeTimer) { clearTimeout(card.fadeTimer); card.fadeTimer = null; }
     card.box.classList.remove("is-fading");
+    card.host.style.removeProperty("pointer-events");
   }
 
   function dismissSavedFrameCard(card) {
     if (!card || !card.host.isConnected) return;
     if (card.autoTimer) { clearTimeout(card.autoTimer); card.autoTimer = null; }
     if (card.fadeTimer) return;
+    card.host.style.setProperty("pointer-events", "none", "important");
     card.box.classList.add("is-fading");
     card.fadeTimer = setTimeout(() => {
       card.fadeTimer = null;
@@ -187,8 +189,7 @@
     const { el, icon, button, surface } = UI;
     const current = savedFrameCard?.host.isConnected ? savedFrameCard : (() => {
       const created = surface("toast stack");
-      created.host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important";
-      created.box.style.pointerEvents = "auto";
+      created.host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important";
       created.box.setAttribute("role", "status");
       created.autoTimer = null;
       created.fadeTimer = null;
@@ -1054,8 +1055,59 @@
   document.getElementById("btn-zoom-in").onclick = () => setZoom(state.zoom + 0.5);
   els.zoomSlider.oninput = e => setZoom(e.target.value);
 
+  // Shortcuts tooltip: Escape close + live keycap highlight when open
+  const shortcutHelp = document.querySelector(".ed-shortcut-help");
+  const shortcutsTooltip = document.getElementById("shortcuts-tooltip");
+  const btnShortcuts = document.getElementById("btn-shortcuts");
+  const shortcutHighlightTimers = new Map();
+
+  function isShortcutsTooltipOpen() {
+    if (!shortcutHelp || shortcutHelp.classList.contains("is-dismissed")) return false;
+    return shortcutHelp.matches(":hover") || shortcutHelp.matches(":focus-within") ||
+      shortcutHelp.classList.contains("is-open");
+  }
+
+  function highlightShortcutRow(id) {
+    if (!shortcutsTooltip || !isShortcutsTooltipOpen()) return;
+    const row = shortcutsTooltip.querySelector(`[data-shortcut-id="${id}"]`);
+    if (!row) return;
+    row.classList.remove("is-active");
+    void row.offsetWidth;
+    row.classList.add("is-active");
+    if (shortcutHighlightTimers.has(id)) clearTimeout(shortcutHighlightTimers.get(id));
+    shortcutHighlightTimers.set(id, setTimeout(() => {
+      row.classList.remove("is-active");
+      shortcutHighlightTimers.delete(id);
+    }, 380));
+  }
+
+  if (shortcutHelp) {
+    shortcutHelp.addEventListener("pointerleave", () => {
+      shortcutHelp.classList.remove("is-dismissed");
+    });
+    shortcutHelp.addEventListener("focusout", e => {
+      if (!shortcutHelp.contains(e.relatedTarget)) {
+        shortcutHelp.classList.remove("is-dismissed");
+      }
+    });
+  }
+  if (btnShortcuts) {
+    btnShortcuts.addEventListener("pointerenter", () => {
+      shortcutHelp?.classList.remove("is-dismissed");
+    });
+  }
+
   // Fix mockup flaw: keyboard shortcuts work after using range sliders (ignore only text inputs/selects/textareas/open dropdowns).
   window.addEventListener("keydown", e => {
+    if (e.key === "Escape" && isShortcutsTooltipOpen()) {
+      e.preventDefault();
+      shortcutHelp.classList.add("is-dismissed");
+      shortcutHelp.classList.remove("is-open");
+      if (shortcutHelp.contains(document.activeElement)) {
+        document.activeElement.blur();
+      }
+      return;
+    }
     if (state.uiState !== "ready" || !els.modalDiscard.classList.contains("hidden")) return;
     if (window.MGDropdown?.anyOpen()) return;
     const active = document.activeElement;
@@ -1065,31 +1117,43 @@
     }
     if (e.code === "Space") {
       e.preventDefault();
+      highlightShortcutRow("play-pause");
       togglePlay();
     } else if (e.key === "s" || e.key === "S") {
       e.preventDefault();
+      highlightShortcutRow("split");
       splitAtPlayhead();
     } else if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
+      highlightShortcutRow("delete-restore");
       toggleDeleteSelected();
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
       e.preventDefault();
-      if (e.shiftKey) redo();
-      else undo();
+      if (e.shiftKey) {
+        highlightShortcutRow("redo");
+        redo();
+      } else {
+        highlightShortcutRow("undo");
+        undo();
+      }
     } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y") {
       e.preventDefault();
+      highlightShortcutRow("redo");
       redo();
     } else if (e.key === "ArrowLeft") {
       e.preventDefault();
+      highlightShortcutRow(e.shiftKey ? "jump-second" : "step-frame");
       const step = e.shiftKey ? 1.0 : (1 / (state.fps > 0 ? state.fps : 30));
       seekTo(clampToActiveTime(Math.max(0, state.currentTime - step), -1));
     } else if (e.key === "ArrowRight") {
       e.preventDefault();
+      highlightShortcutRow(e.shiftKey ? "jump-second" : "step-frame");
       const step = e.shiftKey ? 1.0 : (1 / (state.fps > 0 ? state.fps : 30));
       seekTo(clampToActiveTime(Math.min(state.duration, state.currentTime + step), 1));
     } else if ((e.key === "f" || e.key === "F") && !e.ctrlKey && !e.metaKey && !e.altKey) {
       if (!state.isAudioOnly) {
         e.preventDefault();
+        highlightShortcutRow("save-frame");
         saveCurrentFrame();
       }
     }

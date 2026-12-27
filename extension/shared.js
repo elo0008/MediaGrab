@@ -399,12 +399,14 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     if (current.timer) { clearTimeout(current.timer); current.timer = null; }
     if (current.fadeTimer) { clearTimeout(current.fadeTimer); current.fadeTimer = null; }
     current.box.classList.remove("is-fading");
+    current.host.style.removeProperty("pointer-events");
   }
 
   function dismissNotice(current) {
     if (!current || !current.host.isConnected) return;
     if (current.timer) { clearTimeout(current.timer); current.timer = null; }
     if (current.fadeTimer) return;
+    current.host.style.setProperty("pointer-events", "none", "important");
     current.box.classList.add("is-fading");
     current.fadeTimer = setTimeout(() => {
       current.fadeTimer = null;
@@ -438,8 +440,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     clearNoticeTimers(current);
     current.running = pending;
     box.style.removeProperty("border-color");
-    host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important;pointer-events:none!important";
-    box.style.pointerEvents = "auto";
+    host.style.cssText = "bottom:18px!important;right:18px!important;background:none!important;border:0!important;box-shadow:none!important";
     box.setAttribute("role", "status");
     const label = current.label = el("p", "small" + (pending || file ? " ellipsis" : ""), text);
     label.title = file?.path || text;
