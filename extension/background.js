@@ -54,10 +54,19 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
 });
 
 let activePort = null;
+let probePort = null;
 let imageJob;
 let sourceTab;
 let portReady = false;
 let cancelRequested = false;
+
+function stopProbe() {
+  if (!probePort) return;
+  const p = probePort;
+  probePort = null;
+  try { p.postMessage({ action: "cancel" }); } catch {}
+  try { p.disconnect(); } catch {}
+}
 
 function connectionError(error) {
   if (/not found|not registered/i.test(error?.message)) {
@@ -93,7 +102,7 @@ async function setStatus(running, text, file) {
   }
 }
 
-async function startDownload({ url, videoNumber, mediaId, format, height }, respond, tab) {
+async function startDownload({ url, videoNumber, mediaId, format, height, trim }, respond, tab) {
   if (activePort || imageJob) {
     respond({ error: "Another download is already running." });
     return;
@@ -120,7 +129,12 @@ async function startDownload({ url, videoNumber, mediaId, format, height }, resp
       folder: "",
       videoFormat: "MP4",
       resolution: "1080p",
+      companionCapabilities: null,
     });
+    if (trim && Array.isArray(defaults.companionCapabilities) && !defaults.companionCapabilities.includes("trim")) {
+      respond({ error: "Update MediaGrab to use trimming." });
+      return;
+    }
     const resMap = { Best: 0, "4K": 2160, "1080p": 1080, "720p": 720 };
     if (format === undefined) {
       format = defaults.videoFormat === "MP4" ? "best" : defaults.videoFormat.toLowerCase();
@@ -147,7 +161,9 @@ async function startDownload({ url, videoNumber, mediaId, format, height }, resp
     setStatus(true, "Downloading...");
     const folder = defaults.folder || "";
     if (activePort !== port) return;
-    port.postMessage({ action: "download", url, videoNumber, mediaId, format, height, folder });
+    const payload = { action: "download", url, videoNumber, mediaId, format, height, folder };
+    if (trim) payload.trim = trim;
+    port.postMessage(payload);
     if (cancelRequested) port.postMessage({ action: "cancel" });
     portReady = true;
   } catch (error) {
@@ -156,7 +172,128 @@ async function startDownload({ url, videoNumber, mediaId, format, height }, resp
   }
 }
 
+chrome.runtime.onConnect.addListener(port => {
+  if (port.name !== "editorSession") return;
+  let nativePort = null;
+  let closed = false;
+  let gotTerminal = false;
+
+  const safePost = msg => {
+    if (!closed) {
+      try { port.postMessage(msg); } catch {}
+    }
+  };
+
+  port.onMessage.addListener(async msg => {
+    if (!msg || typeof msg !== "object") return;
+    if (msg.action === "start") {
+      if (nativePort) {
+        try { nativePort.postMessage({ action: "close" }); } catch {}
+        try { nativePort.disconnect(); } catch {}
+        nativePort = null;
+      }
+      gotTerminal = false;
+      const { companionMissing, companionCapabilities, folder } = await chrome.storage.local.get({
+        companionMissing: false,
+        companionCapabilities: null,
+        folder: "",
+      });
+      if (companionMissing) {
+        safePost({ event: "error", missing: true, error: "The companion is not installed. Run MediaGrabSetup.exe to use the editor." });
+        return;
+      }
+      if (Array.isArray(companionCapabilities) && !companionCapabilities.includes("editor")) {
+        safePost({ event: "error", outdated: true, error: "Update MediaGrab to use the editor." });
+        return;
+      }
+      try {
+        nativePort = chrome.runtime.connectNative(host);
+        nativePort.onMessage.addListener(reply => {
+          if (reply && !reply.progress) companionState(false);
+          if (/unsupported action/i.test(reply?.error || "")) {
+            gotTerminal = true;
+            chrome.storage.local.set({
+              companionCapabilities: Array.isArray(companionCapabilities)
+                ? companionCapabilities.filter(c => c !== "editor")
+                : [],
+            }).catch(() => {});
+            safePost({ event: "error", outdated: true, error: "Update MediaGrab to use the editor." });
+            return;
+          }
+          if (reply?.event === "error" || reply?.event === "cancelled") {
+            gotTerminal = true;
+          }
+          if (reply?.event === "exportDone" && reply.path) {
+            recordDownload({ path: reply.path });
+          }
+          safePost(reply);
+        });
+        nativePort.onDisconnect.addListener(() => {
+          const err = chrome.runtime.lastError;
+          nativePort = null;
+          if (!closed && !gotTerminal && err) {
+            safePost({
+              event: "error",
+              missing: /not found|not registered/i.test(err.message),
+              error: connectionError(err),
+            });
+          }
+        });
+        nativePort.postMessage({
+          action: "editSession",
+          url: msg.url,
+          path: msg.path,
+          videoNumber: msg.videoNumber,
+          mediaId: msg.mediaId,
+          folder: folder || "",
+        });
+      } catch (err) {
+        safePost({ event: "error", error: connectionError(err) });
+      }
+      return;
+    }
+    if (nativePort) {
+      try { nativePort.postMessage(msg); } catch {}
+    }
+  });
+
+  port.onDisconnect.addListener(() => {
+    closed = true;
+    if (nativePort) {
+      const p = nativePort;
+      nativePort = null;
+      try { p.postMessage({ action: "close" }); } catch {}
+      try { p.disconnect(); } catch {}
+    }
+  });
+});
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.action === "openEditor") {
+    if (message.path && !message.url) {
+      const m = String(message.path).trim().match(/\.([a-z0-9]+)$/i);
+      const allowed = new Set([
+        "mp4", "m4v", "webm", "mkv", "mov", "avi", "flv", "wmv", "ts", "ogv",
+        "mp3", "m4a", "wav", "ogg", "opus", "aac", "flac", "wma",
+      ]);
+      if (!m || !allowed.has(m[1].toLowerCase())) {
+        sendResponse({ error: "Only video and audio files can be opened in the editor." });
+        return false;
+      }
+    }
+    const key = "editor_" + crypto.randomUUID();
+    const payload = {
+      url: message.url,
+      path: message.path,
+      videoNumber: message.videoNumber,
+      mediaId: message.mediaId,
+      defaultFormat: message.defaultFormat,
+    };
+    chrome.storage.session.set({ [key]: payload })
+      .then(() => chrome.tabs.create({ url: chrome.runtime.getURL("editor.html?session=" + encodeURIComponent(key)) }))
+      .then(() => sendResponse({ ok: true }), () => sendResponse({ error: "Could not open the editor." }));
+    return true;
+  }
   if (message?.action === "setup") {
     openSetup().then(() => sendResponse({}));
     return true;
@@ -165,7 +302,66 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     readStatus().then(sendResponse);
     return true;
   }
+  if (message?.action === "cancelProbe") {
+    stopProbe();
+    sendResponse({});
+    return;
+  }
+  if (message?.action === "probe") {
+    stopProbe();
+    chrome.storage.local.get({ companionMissing: false, companionCapabilities: null }).then(({ companionMissing, companionCapabilities }) => {
+      if (companionMissing) {
+        sendResponse({ error: "Companion not detected.", missing: true });
+        return;
+      }
+      if (Array.isArray(companionCapabilities) && !companionCapabilities.includes("probe")) {
+        sendResponse({ error: "Update MediaGrab to use this", outdated: true });
+        return;
+      }
+      let port;
+      let done = false;
+      function finish(reply) {
+        if (done) return;
+        done = true;
+        if (probePort === port) probePort = null;
+        if (/unsupported action/i.test(reply?.error || "")) {
+          chrome.storage.local.set({
+            companionCapabilities: Array.isArray(companionCapabilities)
+              ? companionCapabilities.filter(c => c !== "probe")
+              : []
+          }).catch(() => {});
+          sendResponse({ error: "Update MediaGrab to use this", outdated: true });
+          return;
+        }
+        sendResponse(reply || { error: "Could not inspect this link." });
+      }
+      try {
+        port = chrome.runtime.connectNative(host);
+        probePort = port;
+        port.onDisconnect.addListener(() => {
+          const error = chrome.runtime.lastError;
+          if (!done) finish({ error: connectionError(error), missing: /not found|not registered/i.test(error?.message) });
+        });
+        port.onMessage.addListener(reply => {
+          companionState(false);
+          finish(reply);
+          try { port.disconnect(); } catch {}
+        });
+        port.postMessage({
+          action: "probe",
+          url: message.url,
+          videoNumber: message.videoNumber,
+          mediaId: message.mediaId,
+        });
+      } catch (error) {
+        finish({ error: connectionError(error) });
+        try { port?.disconnect(); } catch {}
+      }
+    });
+    return true;
+  }
   if (message?.action === "cancel") {
+    stopProbe();
     if (activePort && !portReady) cancelRequested = true;
     else activePort?.postMessage({ action: "cancel" });
     imageJob?.controller.abort();

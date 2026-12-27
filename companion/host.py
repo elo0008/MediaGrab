@@ -1,3 +1,4 @@
+import math
 import tempfile
 import threading
 import time
@@ -18,8 +19,9 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 import winreg
 if __package__:
-    from . import public_media
+    from . import editor_session, public_media
 else:
+    import editor_session
     import public_media
     import release_update
 
@@ -57,8 +59,12 @@ def yt_command():
                 "--ffmpeg-location", str(ROOT), "--no-js-runtimes",
                 "--js-runtimes", "deno:" + tool("deno.exe")]
     if find_spec("yt_dlp") is not None:
-        return [sys.executable, str(Path(__file__).with_name("public_media.py")),
-                "--no-plugin-dirs", "--proxy", ""]
+        cmd = [sys.executable, str(Path(__file__).with_name("public_media.py")),
+               "--no-plugin-dirs", "--proxy", ""]
+        deno = shutil.which("deno")
+        if deno:
+            cmd += ["--no-js-runtimes", "--js-runtimes", "deno:" + deno]
+        return cmd
     return []
 
 
@@ -164,10 +170,14 @@ def reddit_source(url):
     ]
 
 
+_send_lock = threading.Lock()
+
+
 def send(reply):
     payload = json.dumps(reply, ensure_ascii=False).encode("utf-8")
-    sys.stdout.buffer.write(struct.pack("<I", len(payload)) + payload)
-    sys.stdout.buffer.flush()
+    with _send_lock:
+        sys.stdout.buffer.write(struct.pack("<I", len(payload)) + payload)
+        sys.stdout.buffer.flush()
 
 
 def read_request():
@@ -440,10 +450,200 @@ def safe_zip_stem(name):
     return stem
 
 
-def download(url, number=None, media_id=None, fmt="best", height=0, subfolder="", target_dir=None):
+SUPPORTED_HEIGHTS = (144, 240, 360, 480, 720, 1080, 1440, 2160)
+
+
+def parse_probe_info(data):
+    """Extract only real, observed media facts from yt-dlp JSON metadata."""
+    if not isinstance(data, dict):
+        return None
+    info = data
+    entries = data.get("entries")
+    if isinstance(entries, list):
+        first = next((e for e in entries if isinstance(e, dict)), None)
+        if not first:
+            return None
+        info = first
+    formats = info.get("formats")
+    if not isinstance(formats, list) or not formats:
+        formats = [info]
+    heights = set()
+    has_video = False
+    has_audio = False
+    for fmt in formats:
+        if not isinstance(fmt, dict):
+            continue
+        vcodec = fmt.get("vcodec")
+        acodec = fmt.get("acodec")
+        if vcodec not in (None, "none"):
+            has_video = True
+            h = fmt.get("height")
+            if isinstance(h, (int, float)) and not isinstance(h, bool) and h >= 144:
+                heights.add(int(h))
+        if acodec not in (None, "none"):
+            has_audio = True
+    if not has_video and not has_audio:
+        return None
+    sorted_heights = sorted(heights, reverse=True)
+    # Match only standard buckets at or below actually observed heights, never inventing higher ones.
+    max_h = sorted_heights[0] if sorted_heights else 0
+    selectable_heights = [h for h in sorted(SUPPORTED_HEIGHTS, reverse=True) if h in heights]
+    if not selectable_heights and has_video and max_h:
+        # Preserve the exact observed height when none match standard buckets (no rounding up).
+        selectable_heights = [max_h]
+    title = str(info.get("title") or "").strip()[:140]
+    duration = info.get("duration")
+    if not (isinstance(duration, (int, float)) and not isinstance(duration, bool) and duration > 0):
+        duration = None
+    return {
+        "title": title,
+        "duration": duration,
+        "site": str(info.get("extractor_key") or info.get("extractor") or "").lower(),
+        "hasVideo": has_video,
+        "hasAudio": has_audio,
+        "audioOnly": has_audio and not has_video,
+        "heights": sorted_heights,
+        "selectableHeights": selectable_heights,
+    }
+
+
+def probe(url, number=None, media_id=None):
+    try:
+        public_media.check_url(url)
+    except (ValueError, PermissionError):
+        logging.exception("Rejected media address during probe")
+        return {"error": public_media.BLOCKED}
+    except OSError:
+        logging.exception("Media hostname lookup failed during probe")
+        return {"error": download_reason("DNS lookup failed")}
+    yt = yt_command()
+    if not yt:
+        return {"error": "Install yt-dlp to inspect links."}
+    general = not valid_url(url)
+    host = urlsplit(url).hostname or ""
+    options = ["--use-extractors", "youtube$"]
+    if general:
+        options = ["--playlist-items", "1", "--no-js-runtimes",
+                   "--hls-prefer-native", "--retries", "0"]
+    elif host in INSTAGRAM:
+        try:
+            url, options, _ = instagram_source(url, number)
+        except ValueError as error:
+            return {"error": str(error)}
+    elif host in X_HOSTS:
+        selected = resolve_x(url, number, media_id)
+        if "error" in selected:
+            return selected
+        url = selected["url"]
+        options = ["--use-extractors", "generic$", "--retries", "0"]
+    elif host in REDDIT:
+        try:
+            url, options = reddit_source(url)
+        except (HTTPError, URLError, OSError, ValueError) as error:
+            logging.exception("Reddit probe request failed")
+            if isinstance(error, HTTPError) and error.code == 403:
+                return {"error": BLOCKED_POST}
+            if isinstance(error, OSError):
+                return {"error": download_reason(str(error))}
+            return {"error": str(error)}
+        except (KeyError, TypeError, IndexError):
+            logging.exception("Unexpected Reddit response during probe")
+            return {"error": "Could not read the Reddit post."}
+    try:
+        result = run_yt([
+            *yt, "--ignore-config", "--no-playlist", "--no-download",
+            "--skip-download", "--encoding", "utf-8", "--retries", "0",
+            "--extractor-retries", "0", "--dump-single-json", *options,
+            "--", url,
+        ], timeout=30)
+        if cancelled.is_set():
+            return {"error": "Cancelled"}
+        if result.returncode != 0:
+            logging.error("Probe failed: %s", result.stderr)
+            return {"error": download_reason(result.stderr or result.stdout or "No media")}
+        data = json.loads(result.stdout)
+        parsed = parse_probe_info(data)
+        if not parsed:
+            return {"error": "No downloadable media was found for this link or format."}
+        return {"ok": True, "probe": parsed}
+    except subprocess.TimeoutExpired:
+        return {"error": "Checking this link timed out. Try again or download directly."}
+    except (ValueError, TypeError, KeyError, OSError):
+        logging.exception("Probe failed")
+        return {"error": download_reason("Could not inspect link")}
+
+
+def media_duration(path):
+    probe_proc = subprocess.run(
+        [tool("ffprobe.exe"), "-v", "error", "-protocol_whitelist", "file,pipe",
+         "-show_entries", "format=duration", "-of", "json", str(path)],
+        stdin=subprocess.DEVNULL, capture_output=True, timeout=30, check=True)
+    raw = json.loads(probe_proc.stdout).get("format", {}).get("duration")
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return value if math.isfinite(value) and value > 0 else None
+
+
+def validate_trim(start, end, duration=None):
+    if (isinstance(start, bool) or isinstance(end, bool)
+            or not isinstance(start, (int, float)) or not isinstance(end, (int, float))):
+        raise ValueError("Trim start and end must be numbers in seconds.")
+    start = float(start)
+    end = float(end)
+    if not (math.isfinite(start) and math.isfinite(end)):
+        raise ValueError("Trim start and end must be valid numbers.")
+    if start < 0:
+        raise ValueError("Trim start time cannot be negative.")
+    if end <= start:
+        raise ValueError("Trim end time must be greater than start time.")
+    if duration is not None and math.isfinite(duration) and duration > 0:
+        if start >= duration:
+            raise ValueError("Trim start time is past the end of the media.")
+        if end > duration + 0.05:
+            raise ValueError("Trim end time exceeds the media duration.")
+    return start, end
+
+
+def trim_media(src, fmt, height, start, end):
+    out_ext = src.suffix.lstrip(".").lower() if fmt == "best" else fmt
+    if out_ext not in VIDEO_CODECS and out_ext not in AUDIO_CODECS:
+        out_ext = "mp4"
+    out = src.with_name("trimmed." + out_ext)
+    # Place -ss and -to after -i for frame/sample-accurate cuts (never keyframe-snapped stream copy).
+    if out_ext in AUDIO_CODECS:
+        args = ["-map", "0:a:0", "-vn", "-c:a", AUDIO_CODECS[out_ext]]
+    else:
+        scale = f"scale=-2:trunc(min(ih\\,{height})/2)*2" if height else "scale=trunc(iw/2)*2:trunc(ih/2)*2"
+        args = ["-map", "0:v:0", "-map", "0:a:0?", "-vf", scale,
+                "-pix_fmt", "yuv420p", *VIDEO_CODECS[out_ext]]
+    result = run_yt([
+        tool("ffmpeg.exe"), "-nostdin", "-loglevel", "error", "-n",
+        "-protocol_whitelist", "file,pipe",
+        "-i", str(src),
+        "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
+        "-avoid_negative_ts", "make_zero",
+        *args, str(out),
+    ], 24 * 60 * 60)
+    if result.returncode:
+        logging.error("FFmpeg trim failed: %s", result.stderr)
+        return None, out_ext
+    return out, out_ext
+
+
+def download(url, number=None, media_id=None, fmt="best", height=0, subfolder="", target_dir=None, trim=None):
     if (not isinstance(fmt, str) or fmt not in {"best", *VIDEO_CODECS, *AUDIO_CODECS}
             or type(height) is not int or height not in (0, 144, 240, 360, 480, 720, 1080, 1440, 2160)):
         return {"error": "Unsupported format or resolution."}
+    trim_range = None
+    if trim is not None:
+        if not isinstance(trim, dict):
+            return {"error": "Invalid trim range."}
+        try:
+            trim_range = validate_trim(trim.get("start"), trim.get("end"))
+        except ValueError as error:
+            return {"error": str(error)}
     try:
         public_media.check_url(url)
     except (ValueError, PermissionError):
@@ -523,7 +723,25 @@ def download(url, number=None, media_id=None, fmt="best", height=0, subfolder=""
                         ".m4a", ".aac", ".flac", ".opus", ".wav", ".ts", ".flv"}:
                     return {"error": "The link did not return supported media."}
                 name = src.name
-                if fmt != "best":
+                if trim_range is not None:
+                    try:
+                        dur = media_duration(src)
+                        start, end = validate_trim(trim_range[0], trim_range[1], dur)
+                    except ValueError as error:
+                        return {"error": str(error)}
+                    except (OSError, subprocess.SubprocessError):
+                        logging.exception("Could not read media duration for trim")
+                        return {"error": "Could not inspect the downloaded media duration for trimming."}
+                    if report_progress:
+                        send({"progress": "Trimming..."})
+                    trimmed, out_ext = trim_media(src, fmt, height, start, end)
+                    if cancelled.is_set():
+                        return {"error": "Cancelled"}
+                    if not trimmed:
+                        return {"error": "Could not trim the file. Check that the source has the requested track."}
+                    name = src.with_suffix("." + out_ext).name
+                    src = trimmed
+                elif fmt != "best":
                     if report_progress:
                         send({"progress": "Converting to " + fmt.upper() + "..."})
                     name = src.with_suffix("." + fmt).name
@@ -726,21 +944,34 @@ def main():
 
     global report_progress
     public_media.protect_network()
-    request = read_request()
+    editor_session.cleanup_stale_sessions()
+    try:
+        request = read_request()
+    except EOFError:
+        return
     if isinstance(request, dict) and request.get("action") == "ping":
         reply = {
             "versions": versions(),
             "downloadsRoot": str(downloads_folder()),
-            "capabilities": ["downloadAll", "pickFolder"],
+            "capabilities": ["downloadAll", "pickFolder", "probe", "trim", "editor"],
         }
         if FROZEN and release_update.due(ROOT):
             reply["updateDue"] = True
+    elif isinstance(request, dict) and request.get("action") == "editSession":
+        import sys as _sys
+        editor_session.run_edit_session(_sys.modules[__name__], request)
+        return
     elif FROZEN and isinstance(request, dict) and request.get("action") == "update":
         try:
             release_update.update(ROOT)
         except Exception:
             logging.exception("Skipped yt-dlp update")
         reply = {}
+    elif isinstance(request, dict) and request.get("action") == "probe":
+        threading.Thread(target=listen, daemon=True).start()
+        reply = probe(request.get("url"), request.get("videoNumber"), request.get("mediaId"))
+        if cancelled.is_set() and "probe" not in reply:
+            reply = {"error": "Cancelled"}
     elif isinstance(request, dict) and request.get("action") == "downloadAll":
         report_progress = True
         threading.Thread(target=listen, daemon=True).start()
@@ -756,7 +987,8 @@ def main():
         report_progress = True
         threading.Thread(target=listen, daemon=True).start()
         reply = download(request.get("url"), request.get("videoNumber"), request.get("mediaId"),
-                         request.get("format", "best"), request.get("height", 0), request.get("folder", ""))
+                         request.get("format", "best"), request.get("height", 0), request.get("folder", ""),
+                         trim=request.get("trim"))
         if cancelled.is_set() and "path" not in reply:
             reply = {"error": "Cancelled"}
     elif isinstance(request, dict) and request.get("action") == "publicImage":
@@ -802,8 +1034,20 @@ if __name__ == "__main__":
                 public_media.run_guarded()
             sys.exit(0)
         sys.stderr = open(ROOT / "host.log", "a", encoding="utf-8")
-    sys.stderr.reconfigure(encoding="utf-8")
-    logging.basicConfig(stream=sys.stderr, format="%(asctime)s %(message)s")
+        sys.stderr.reconfigure(encoding="utf-8")
+        logging.basicConfig(stream=sys.stderr, format="%(asctime)s %(message)s")
+    else:
+        try:
+            logging.basicConfig(
+                filename=str(Path(__file__).with_name("host.log")),
+                encoding="utf-8",
+                format="%(asctime)s %(message)s",
+            )
+        except OSError:
+            # Another companion process (e.g. a lingering run_host.bat) holds host.log exclusively;
+            # never crash startup just because logging could not open the shared file.
+            sys.stderr.reconfigure(encoding="utf-8")
+            logging.basicConfig(stream=sys.stderr, format="%(asctime)s %(message)s")
     try:
         main()
     except Exception:

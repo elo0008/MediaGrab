@@ -3,7 +3,7 @@
 [Setup]
 AppId=MediaGrab.Companion
 AppName=MediaGrab Companion
-AppVersion=1.0.2
+AppVersion=1.1.0
 DefaultDirName={localappdata}\MediaGrab\Companion
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible

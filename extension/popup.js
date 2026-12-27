@@ -127,24 +127,240 @@
     showView("home");
   };
 
-  // Screen 11: Quick format pills
+  // Screen 11: Quick format pills + Smart Link Detection
+  const quickFormatsEl = document.getElementById("quick-formats");
+  const probeCard = document.getElementById("probe-card");
+  const probeLoading = document.getElementById("probe-loading");
+  const probeCancel = document.getElementById("probe-cancel");
+  const probeInfo = document.getElementById("probe-info");
+  const probeTitle = document.getElementById("probe-title");
+  const probeMeta = document.getElementById("probe-meta");
+  const probeError = document.getElementById("probe-error");
+
+  const DEFAULT_FORMAT_OPTIONS = [
+    { key: "best", label: "MP4 \u2022 Best", format: "best", height: 0 },
+    { key: "1080p", label: "1080p", format: "mp4", height: 1080 },
+    { key: "mp3", label: "MP3 Audio", format: "mp3", height: 0 },
+  ];
+  let formatOptions = [...DEFAULT_FORMAT_OPTIONS];
   let quickFormat = "best";
-  const quickButtons = document.querySelectorAll("[data-quick-format]");
+  let lastProbe = null;
+  let lastProbeUrl = "";
+  let probeNotice = "";
+  let probeSeq = 0;
+  let probeTimer = null;
+  let probing = false;
+
+  function isYouTubeMusicUrl(raw) {
+    if (typeof raw !== "string" || !URL.canParse(raw)) return false;
+    try {
+      return new URL(raw).hostname.toLowerCase() === "music.youtube.com";
+    } catch { return false; }
+  }
+
+  function isImageLink(raw) {
+    if (typeof raw !== "string" || !URL.canParse(raw)) return false;
+    try {
+      const link = new URL(raw);
+      return /^https?:$/.test(link.protocol) && /\.(?:jpe?g|png|gif|webp|avif)$/i.test(link.pathname);
+    } catch { return false; }
+  }
+
+  function heightLabel(h) {
+    if (h === 2160) return "4K";
+    return h + "p";
+  }
+
+  function buildProbeOptions(probe, defaults) {
+    const defFmt = (defaults?.videoFormat || "MP4").toLowerCase();
+    const defLabel = defaults?.videoFormat || "MP4";
+    const apiFmt = defFmt === "mp4" ? "best" : defFmt;
+    if (probe.audioOnly) {
+      return [
+        { key: "mp3", label: "MP3 Audio", format: "mp3", height: 0 },
+        { key: "m4a", label: "M4A Audio", format: "m4a", height: 0 },
+        { key: "wav", label: "WAV Audio", format: "wav", height: 0 },
+      ];
+    }
+    const opts = [];
+    const heights = Array.isArray(probe.selectableHeights) && probe.selectableHeights.length
+      ? probe.selectableHeights
+      : (Array.isArray(probe.heights) ? probe.heights : []);
+    if (probe.hasVideo) {
+      const maxH = heights[0] || 0;
+      const bestLabel = maxH ? defLabel + " \u2022 " + heightLabel(maxH) : defLabel + " \u2022 Best";
+      opts.push({ key: "best", label: bestLabel, format: apiFmt, height: 0, displayHeight: maxH });
+      for (const h of heights) {
+        if (opts.length >= (probe.hasAudio ? 5 : 6)) break;
+        if (h === maxH) continue;
+        opts.push({ key: "h" + h, label: heightLabel(h), format: defFmt, height: h });
+      }
+    }
+    if (probe.hasAudio) {
+      opts.push({ key: "mp3", label: "MP3 Audio", format: "mp3", height: 0 });
+    }
+    return opts.length ? opts : [...DEFAULT_FORMAT_OPTIONS];
+  }
+
+  function chooseDefaultSelection(probe, defaults, rawUrl, options) {
+    const resMap = { Best: 0, "4K": 2160, "1080p": 1080, "720p": 720 };
+    const defFmt = defaults?.videoFormat || "MP4";
+    const targetH = resMap[defaults?.resolution] ?? 0;
+    if (isYouTubeMusicUrl(rawUrl)) {
+      const mp3Opt = options.find(o => o.key === "mp3");
+      if (mp3Opt) return { key: mp3Opt.key, notice: "" };
+    }
+    if (probe.audioOnly) {
+      const isVideoDefault = ["MP4", "WebM", "MKV"].includes(defFmt);
+      return {
+        key: "mp3",
+        notice: isVideoDefault ? `Audio only — downloading MP3 instead of ${defFmt}.` : "",
+      };
+    }
+    if (targetH > 0) {
+      const exact = options.find(o => (o.displayHeight || o.height) === targetH);
+      if (exact) return { key: exact.key, notice: "" };
+      const bestBelow = options
+        .filter(o => (o.displayHeight || o.height) > 0 && (o.displayHeight || o.height) <= targetH)
+        .sort((a, b) => (b.displayHeight || b.height) - (a.displayHeight || a.height))[0];
+      if (bestBelow) return { key: bestBelow.key, notice: "" };
+    }
+    return { key: options[0]?.key || "best", notice: "" };
+  }
+
+  function formatSummary(probe) {
+    const parts = [];
+    if (probe.audioOnly) {
+      parts.push("Audio only");
+    } else if (probe.hasVideo) {
+      const maxH = probe.heights?.[0];
+      parts.push(maxH ? "Video up to " + heightLabel(maxH) : "Video");
+      if (probe.hasAudio) parts.push("Audio");
+    }
+    if (probe.duration) {
+      const m = Math.floor(probe.duration / 60);
+      const s = Math.floor(probe.duration % 60);
+      parts.push(m + ":" + String(s).padStart(2, "0"));
+    }
+    return parts.join(" \u2022 ");
+  }
+
   function renderQuickFormats() {
-    quickButtons.forEach(btn => {
+    const buttons = quickFormatsEl.querySelectorAll("[data-quick-format]");
+    buttons.forEach(btn => {
       const active = btn.dataset.quickFormat === quickFormat;
       btn.style.backgroundColor = active ? "var(--pill-active-bg)" : "transparent";
       btn.style.color = active ? "var(--text-primary)" : "var(--text-secondary)";
       btn.style.boxShadow = active ? "var(--shadow-pill)" : "none";
     });
   }
-  quickButtons.forEach(btn => {
-    btn.onclick = () => {
-      quickFormat = btn.dataset.quickFormat;
-      renderQuickFormats();
-    };
-  });
-  renderQuickFormats();
+
+  function setFormatOptions(options, selectedKey) {
+    formatOptions = options;
+    quickFormat = selectedKey;
+    quickFormatsEl.replaceChildren();
+    for (const opt of options) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.dataset.quickFormat = opt.key;
+      btn.className = "btn-tactile py-1.5 px-2 rounded-lg text-[11px] font-semibold truncate";
+      btn.textContent = opt.label;
+      btn.title = opt.label;
+      btn.onclick = () => {
+        quickFormat = opt.key;
+        renderQuickFormats();
+      };
+      quickFormatsEl.append(btn);
+    }
+    renderQuickFormats();
+  }
+
+  function resetProbeUI() {
+    clearTimeout(probeTimer);
+    probeSeq++;
+    probing = false;
+    lastProbe = null;
+    lastProbeUrl = "";
+    probeNotice = "";
+    probeCard.hidden = true;
+    probeLoading.hidden = true;
+    probeInfo.hidden = true;
+    probeError.hidden = true;
+    setFormatOptions([...DEFAULT_FORMAT_OPTIONS], "best");
+  }
+
+  function showProbeError(msg) {
+    probeCard.hidden = false;
+    probeLoading.hidden = true;
+    probeInfo.hidden = true;
+    probeError.hidden = false;
+    probeError.textContent = msg;
+    probeError.title = msg;
+  }
+
+  function cancelActiveProbe() {
+    clearTimeout(probeTimer);
+    probeSeq++;
+    if (probing) {
+      probing = false;
+      chrome.runtime.sendMessage({ action: "cancelProbe" }).catch(() => {});
+    }
+    probeLoading.hidden = true;
+    if (!lastProbe && probeError.hidden) probeCard.hidden = true;
+  }
+
+  async function runProbe(rawUrl) {
+    const url = (rawUrl || "").trim();
+    if (!url || !URL.canParse(url) || !/^https?:\/\//i.test(url) || isImageLink(url)) {
+      resetProbeUI();
+      return;
+    }
+    if (url === lastProbeUrl && lastProbe) return;
+    cancelActiveProbe();
+    const seq = ++probeSeq;
+    probing = true;
+    lastProbe = null;
+    lastProbeUrl = url;
+    probeNotice = "";
+    probeCard.hidden = false;
+    probeLoading.hidden = false;
+    probeInfo.hidden = true;
+    probeError.hidden = true;
+    try {
+      const [reply, defaults] = await Promise.all([
+        chrome.runtime.sendMessage({ action: "probe", url }),
+        chrome.storage.local.get({ videoFormat: "MP4", resolution: "1080p" }),
+      ]);
+      if (seq !== probeSeq) return;
+      probing = false;
+      probeLoading.hidden = true;
+      if (!reply?.ok || !reply.probe) {
+        setFormatOptions([...DEFAULT_FORMAT_OPTIONS], "best");
+        showProbeError(reply?.error || "Could not inspect this link.");
+        return;
+      }
+      lastProbe = reply.probe;
+      const options = buildProbeOptions(reply.probe, defaults);
+      const chosen = chooseDefaultSelection(reply.probe, defaults, url, options);
+      probeNotice = chosen.notice;
+      setFormatOptions(options, chosen.key);
+      probeTitle.textContent = reply.probe.title || "Media ready";
+      probeTitle.title = probeTitle.textContent;
+      probeMeta.textContent = chosen.notice || formatSummary(reply.probe);
+      probeMeta.title = probeMeta.textContent;
+      probeInfo.hidden = false;
+      probeError.hidden = true;
+    } catch {
+      if (seq !== probeSeq) return;
+      probing = false;
+      probeLoading.hidden = true;
+      setFormatOptions([...DEFAULT_FORMAT_OPTIONS], "best");
+      showProbeError("Could not inspect this link.");
+    }
+  }
+
+  probeCancel.onclick = cancelActiveProbe;
+  setFormatOptions([...DEFAULT_FORMAT_OPTIONS], "best");
 
   // Screen 11: Paste button
   const urlInput = document.getElementById("url");
@@ -153,7 +369,21 @@
     if (event.key === "Tab") urlInput.parentElement.classList.add("keyboard-link");
   }, true);
   document.addEventListener("pointerdown", () => urlInput.parentElement.classList.remove("keyboard-link"), true);
-  urlInput.addEventListener("input", dismissError);
+  urlInput.addEventListener("input", () => {
+    dismissError();
+    const val = urlInput.value.trim();
+    clearTimeout(probeTimer);
+    if (!val || !URL.canParse(val) || !/^https?:\/\//i.test(val) || isImageLink(val)) {
+      cancelActiveProbe();
+      resetProbeUI();
+      updateTrimAvailability();
+      return;
+    }
+    updateTrimAvailability();
+    if (val !== lastProbeUrl) {
+      probeTimer = setTimeout(() => runProbe(val), 450);
+    }
+  });
   document.getElementById("paste-btn").onclick = async () => {
     dismissError();
     let problem = "";
@@ -163,6 +393,8 @@
       else {
         urlInput.value = text;
         urlInput.dispatchEvent(new Event("input", {bubbles:true}));
+        clearTimeout(probeTimer);
+        runProbe(text);
       }
     } catch {
       problem = "Cannot read clipboard. Try Ctrl+V.";
@@ -186,7 +418,58 @@
   const statusSavedFile = document.getElementById("status-saved-file");
   const cancel = document.getElementById("cancel");
   const show = document.getElementById("show");
+  const savedTrim = document.getElementById("saved-trim");
   const locked = document.getElementById("locked");
+  const trimOpenBtn = document.getElementById("trim-open");
+  const trimReason = document.getElementById("trim-reason");
+
+  let lastSavedFile = null;
+  let lastSavedPath = "";
+  let companionCaps = null;
+  function updateTrimAvailability() {
+    const isImg = isImageLink(urlInput.value.trim());
+    trimOpenBtn.hidden = isImg;
+    const outdated = Array.isArray(companionCaps) && !companionCaps.includes("editor");
+    const unavailable = companionMissing || outdated;
+    trimOpenBtn.disabled = unavailable;
+    trimOpenBtn.style.opacity = unavailable ? "0.55" : "1";
+    if (!isImg && unavailable) {
+      trimReason.textContent = companionMissing ? "Companion required for trimming." : "Update MediaGrab to use the editor.";
+      trimReason.hidden = false;
+    } else {
+      trimReason.hidden = true;
+    }
+    savedTrim.hidden = !UI.canTrimFile(lastSavedFile) || unavailable;
+  }
+  trimOpenBtn.onclick = async () => {
+    if (trimOpenBtn.disabled) return;
+    const url = urlInput.value.trim();
+    if (!url || !URL.canParse(url) || !/^https?:\/\//i.test(url)) {
+      renderDownload({ text: "Paste a public HTTP or HTTPS link first." });
+      return;
+    }
+    const chosenOpt = formatOptions.find(o => o.key === quickFormat) || formatOptions[0];
+    const defaultFormat = chosenOpt?.format && chosenOpt.format !== "best" ? chosenOpt.format : "mp4";
+    try {
+      const reply = await chrome.runtime.sendMessage({ action: "openEditor", url, defaultFormat });
+      if (reply?.error) renderDownload({ text: reply.error });
+    } catch {
+      renderDownload({ text: "Could not open the editor. Reload MediaGrab and try again." });
+    }
+  };
+  savedTrim.onclick = async () => {
+    if (!lastSavedPath) return;
+    try {
+      const reply = await chrome.runtime.sendMessage({ action: "openEditor", path: lastSavedPath });
+      if (reply?.error) renderDownload({ text: reply.error });
+    } catch {
+      renderDownload({ text: "Could not open the editor. Reload MediaGrab and try again." });
+    }
+  };
+  chrome.storage.local.get({ companionCapabilities: null }).then(({ companionCapabilities }) => {
+    companionCaps = companionCapabilities;
+    updateTrimAvailability();
+  });
 
   let running = false;
   let companionMissing = false;
@@ -218,8 +501,8 @@
     statusMessage.hidden = running || hasFile || !hasText;
 
     if (running) {
-      const label = [...quickButtons].find(btn => btn.dataset.quickFormat === quickFormat);
-      const dlTitle = "Downloading " + label.textContent.trim();
+      const chosenOpt = formatOptions.find(o => o.key === quickFormat) || formatOptions[0];
+      const dlTitle = "Downloading " + (chosenOpt?.label || "media");
       statusDlTitle.textContent = dlTitle;
       statusDlTitle.title = dlTitle;
       statusDlMeta.textContent = state?.text || "Downloading...";
@@ -227,8 +510,11 @@
       statusDlBar.style.width = match ? Math.min(100, Number(match[1])) + "%" : "18%";
     } else if (hasFile) {
       const name = state.file.path?.split(/[\\/]/).pop() || state.text || "Download complete";
+      lastSavedFile = state.file;
+      lastSavedPath = state.file.path || "";
       statusSavedFile.textContent = name;
       statusSavedFile.title = name;
+      updateTrimAvailability();
     } else if (hasText) {
       downloadStatus.textContent = state.text;
       errorTimer = setTimeout(dismissError, 8000);
@@ -254,14 +540,12 @@
       renderDownload({ text: "Paste a video link first." });
       return;
     }
+    cancelActiveProbe();
     downloadButton.disabled = true;
-    const formatMap = {
-      best: { format: "best", height: 0 },
-      "1080p": { format: "mp4", height: 1080 },
-      mp3: { format: "mp3", height: 0 },
-    };
-    const chosen = formatMap[quickFormat] || formatMap.best;
-    renderDownload({ running: true, text: "Downloading..." });
+    const chosenOpt = formatOptions.find(o => o.key === quickFormat) || formatOptions[0] || { format: "best", height: 0 };
+    const chosen = { format: chosenOpt.format, height: chosenOpt.height };
+    const startText = (chosen.format === "mp3" && probeNotice) ? probeNotice : "Downloading...";
+    renderDownload({ running: true, text: startText });
     try {
       if (!URL.canParse(url) || !/^https?:\/\//i.test(url)) {
         renderDownload({text:"Paste a public HTTP or HTTPS link."});
@@ -301,6 +585,7 @@
     companionMissing = Boolean(missing);
     locked.hidden = !companionMissing;
     downloadButton.disabled = running || companionMissing;
+    updateTrimAvailability();
     if (companionMissing) {
       readyPill.style.backgroundColor = "var(--warning-bg)";
       readyPill.style.borderColor = "var(--warning-border)";
@@ -339,6 +624,7 @@
     try {
       const reply = await chrome.runtime.sendMessage({ action: "ping" });
       downloadsRoot = reply.downloadsRoot || "";
+      if (Array.isArray(reply.capabilities)) companionCaps = reply.capabilities;
       updateImageNote(currentSettings.folder);
       updateReadyPill(reply.missing);
       companionIcon.classList.remove("animate-spin");
@@ -491,9 +777,61 @@
   const folderInput = document.getElementById("settings-folder-input");
   const folderSave = document.getElementById("settings-folder-save");
   const folderStatus = document.getElementById("settings-folder-status");
-  const videoFmtSelect = document.getElementById("settings-video-format");
-  const resolutionSelect = document.getElementById("settings-resolution");
-  const imageFmtSelect = document.getElementById("settings-image-format");
+  const videoFmtSelect = window.MGDropdown.create({
+    id: "settings-video-format",
+    labelledBy: "settings-video-format-label",
+    variant: "simple",
+    compact: true,
+    options: [
+      { value: "MP4", label: "MP4" },
+      { value: "WebM", label: "WebM" },
+      { value: "MKV", label: "MKV" },
+    ],
+    value: "MP4",
+    onChange: val => {
+      currentSettings.videoFormat = val;
+      chrome.storage.local.set({ videoFormat: currentSettings.videoFormat });
+    },
+  });
+  document.getElementById("settings-video-format-mount").append(videoFmtSelect.el);
+
+  const resolutionSelect = window.MGDropdown.create({
+    id: "settings-resolution",
+    labelledBy: "settings-resolution-label",
+    variant: "simple",
+    compact: true,
+    options: [
+      { value: "Best", label: "Best" },
+      { value: "4K", label: "4K" },
+      { value: "1080p", label: "1080p" },
+      { value: "720p", label: "720p" },
+    ],
+    value: "1080p",
+    onChange: val => {
+      currentSettings.resolution = val;
+      chrome.storage.local.set({ resolution: currentSettings.resolution });
+    },
+  });
+  document.getElementById("settings-resolution-mount").append(resolutionSelect.el);
+
+  const imageFmtSelect = window.MGDropdown.create({
+    id: "settings-image-format",
+    labelledBy: "settings-image-format-label",
+    variant: "simple",
+    compact: true,
+    options: [
+      { value: "Original", label: "Original" },
+      { value: "PNG", label: "PNG" },
+      { value: "WebP", label: "WebP" },
+      { value: "JPG", label: "JPG" },
+    ],
+    value: "Original",
+    onChange: val => {
+      currentSettings.imageFormat = val;
+      chrome.storage.local.set({ imageFormat: currentSettings.imageFormat });
+    },
+  });
+  document.getElementById("settings-image-format-mount").append(imageFmtSelect.el);
   const autoOpenBtn = document.getElementById("settings-auto-open");
   const autoOpenKnob = document.getElementById("settings-auto-open-knob");
 
@@ -646,18 +984,6 @@
     renderSettingsControls();
   };
 
-  videoFmtSelect.onchange = () => {
-    currentSettings.videoFormat = videoFmtSelect.value;
-    chrome.storage.local.set({ videoFormat: currentSettings.videoFormat });
-  };
-  resolutionSelect.onchange = () => {
-    currentSettings.resolution = resolutionSelect.value;
-    chrome.storage.local.set({ resolution: currentSettings.resolution });
-  };
-  imageFmtSelect.onchange = () => {
-    currentSettings.imageFormat = imageFmtSelect.value;
-    chrome.storage.local.set({ imageFormat: currentSettings.imageFormat });
-  };
   autoOpenBtn.onclick = () => {
     currentSettings.autoOpen = !currentSettings.autoOpen;
     chrome.storage.local.set({ autoOpen: currentSettings.autoOpen });

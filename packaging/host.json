@@ -1,0 +1,7 @@
+{
+  "name": "com.media_grabber.host",
+  "description": "MediaGrab companion",
+  "path": "MediaGrab.exe",
+  "type": "stdio",
+  "allowed_origins": ["chrome-extension://fiobiginnlmmgbnijjdimhnocnhmehff/"]
+}

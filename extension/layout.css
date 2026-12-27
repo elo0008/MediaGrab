@@ -47,7 +47,9 @@ svg{display:block;flex:none}
 .animate-spin{animation:mgSpin 1s linear infinite}
 .history-item{transition:opacity .22s cubic-bezier(.22,1,.36,1),transform .22s cubic-bezier(.22,1,.36,1),max-height .22s cubic-bezier(.22,1,.36,1),padding .22s cubic-bezier(.22,1,.36,1),background-color .2s ease;max-height:76px;overflow:hidden}
 .history-item.removing{opacity:0;transform:translateX(14px) scale(.98);max-height:0;padding-top:0;padding-bottom:0;border-color:transparent}
-select.themed-select{background-color:var(--bg-surface);border:1px solid var(--border-subtle);color:var(--text-primary);transition:border-color .2s ease,background-color .3s ease,color .3s ease}
+select.themed-select{color-scheme:light;appearance:none;-webkit-appearance:none;background-color:var(--bg-surface);background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%235c5852' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 7px center;padding-right:24px;border:1px solid var(--border-subtle);color:var(--text-primary);transition:border-color .2s ease,background-color .3s ease,color .3s ease}
+[data-theme="dark"] select.themed-select{color-scheme:dark;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a1a7b3' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E")}
+select.themed-select option{background-color:var(--bg-surface);color:var(--text-primary)}
 select.themed-select:focus{outline:none;border-color:var(--accent)}
 input.themed-input{background-color:var(--bg-surface-subtle);border:1px solid var(--border-subtle);color:var(--text-primary);transition:border-color .2s ease,box-shadow .2s ease,background-color .3s ease,color .3s ease}
 input.themed-input::placeholder{color:var(--text-muted)}
@@ -83,5 +85,6 @@ ol.setup-steps{margin:0;padding-left:18px;color:var(--text-secondary);font-size:
 ol.setup-steps li+li{margin-top:4px}
 #support:is(:hover,:focus-visible) svg{fill:#e11d48;stroke:#e11d48}
 
-#url, #url:focus, #url:focus-visible { outline:none; border:none; box-shadow:none; background:transparent }
+#url, #url:focus, #url:focus-visible { outline:none; border:0; border-radius:0; box-shadow:none; background:transparent }
+#url:-webkit-autofill, #url:-webkit-autofill:hover, #url:-webkit-autofill:focus { -webkit-box-shadow:0 0 0 1000px transparent inset; -webkit-text-fill-color:var(--text-primary); transition:background-color 9999s ease-out 0s; border:0; border-radius:0 }
 .keyboard-link:has(> #url:focus) { border-color:#909090 !important }

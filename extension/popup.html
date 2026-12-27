@@ -5,8 +5,10 @@
   <title>MediaGrab</title>
   <link rel="stylesheet" href="ui.css">
   <link rel="stylesheet" href="layout.css">
+  <link rel="stylesheet" href="dropdown.css">
   <script src="config.js" defer></script>
   <script src="ui.js" defer></script>
+  <script src="dropdown.js" defer></script>
   <script src="popup.js" defer></script>
 </head>
 <body class="popup">
@@ -68,6 +70,21 @@
           >Paste</button>
         </div>
 
+        <!-- Smart Link Probe Result / Loading / Error -->
+        <div id="probe-card" hidden class="px-3 py-2 rounded-xl theme-transition text-[11px]" style="background-color: var(--bg-surface-subtle); border: 1px solid var(--border-subtle);">
+          <div id="probe-loading" hidden class="flex items-center justify-between gap-2">
+            <span class="flex items-center gap-2 min-w-0" style="color: var(--text-secondary);">
+              <span class="shrink-0" data-icon="spinner"></span>
+              <span class="truncate">Checking link...</span>
+            </span>
+            <button id="probe-cancel" type="button" class="btn-tactile shrink-0 px-2 py-0.5 rounded-md font-semibold" style="background-color: var(--danger-bg); color: var(--danger-text);">Cancel</button>
+          </div>
+          <div id="probe-info" hidden class="space-y-0.5">
+            <div id="probe-title" class="font-semibold truncate" style="color: var(--text-primary);"></div>
+            <div id="probe-meta" class="truncate" style="color: var(--text-muted);"></div>
+          </div>
+          <div id="probe-error" hidden class="truncate" style="color: var(--danger-text);"></div>
+        </div>
 
         <!-- Quick Format Segmented Pill Row -->
         <div id="quick-formats" class="grid grid-cols-3 gap-1 p-1 rounded-xl theme-transition" style="background-color: var(--pill-bg); border: 1px solid var(--border-subtle);">
@@ -76,16 +93,28 @@
           <button type="button" data-quick-format="mp3" class="btn-tactile py-1.5 px-2 rounded-lg text-[11px] font-semibold truncate">MP3 Audio</button>
         </div>
 
-        <!-- Primary Download CTA -->
-        <button
-          id="download"
-          type="button"
-          class="btn-tactile w-full py-2.5 px-4 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm"
-          style="background-color: var(--accent);"
-        >
-          <span id="download-btn-icon" data-icon="download"></span>
-          <span id="download-btn-label">Download</span>
-        </button>
+        <!-- Primary Download & Trim & Download Actions -->
+        <div class="flex items-center gap-2">
+          <button
+            id="download"
+            type="button"
+            class="btn-tactile flex-1 py-2.5 px-3 rounded-xl text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-sm whitespace-nowrap"
+            style="background-color: var(--accent);"
+          >
+            <span id="download-btn-icon" data-icon="download"></span>
+            <span id="download-btn-label">Download</span>
+          </button>
+          <button
+            id="trim-open"
+            type="button"
+            class="btn-tactile flex-1 py-2.5 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap"
+            style="background-color: var(--accent-soft); border: 1px solid var(--border-strong); color: var(--accent-text);"
+          >
+            <span data-icon="scissors"></span>
+            <span>Trim &amp; download</span>
+          </button>
+        </div>
+        <p id="trim-reason" hidden class="text-[11px]" style="color: var(--text-muted);"></p>
       </div>
 
       <!-- Status / Saved / Downloading Inset Card (hidden when idle with no status) -->
@@ -118,15 +147,27 @@
               <div id="status-saved-file" class="text-[11px] truncate" style="color: var(--text-muted);"></div>
             </div>
           </div>
-          <button
-            id="show"
-            type="button"
-            class="btn-tactile w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"
-            style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-primary);"
-          >
-            <span data-icon="folder"></span>
-            <span>Show in folder</span>
-          </button>
+          <div class="flex items-center gap-2">
+            <button
+              id="show"
+              type="button"
+              class="btn-tactile flex-1 py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2"
+              style="background-color: var(--bg-surface); border: 1px solid var(--border-subtle); color: var(--text-primary);"
+            >
+              <span data-icon="folder"></span>
+              <span>Show in folder</span>
+            </button>
+            <button
+              id="saved-trim"
+              type="button"
+              hidden
+              title="Trim in editor"
+              aria-label="Trim in editor"
+              class="btn-tactile py-2 px-2.5 rounded-lg flex items-center justify-center shrink-0"
+              style="background-color: var(--accent-soft); border: 1px solid var(--border-strong); color: var(--accent-text);"
+              data-icon="scissors"
+            ></button>
+          </div>
         </div>
 
         <!-- Error / Message state -->
@@ -294,30 +335,16 @@
         <div class="text-[11px] font-semibold uppercase tracking-wider" style="color: var(--text-muted);">Default Choices</div>
         <div class="grid grid-cols-3 gap-2">
           <div>
-            <label for="settings-video-format" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Video Format</label>
-            <select id="settings-video-format" class="themed-select w-full px-2 py-1.5 rounded-lg text-xs font-medium">
-              <option value="MP4">MP4</option>
-              <option value="WebM">WebM</option>
-              <option value="MKV">MKV</option>
-            </select>
+            <span id="settings-video-format-label" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Video Format</span>
+            <div id="settings-video-format-mount"></div>
           </div>
           <div>
-            <label for="settings-resolution" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Resolution</label>
-            <select id="settings-resolution" class="themed-select w-full px-2 py-1.5 rounded-lg text-xs font-medium">
-              <option value="Best">Best</option>
-              <option value="4K">4K</option>
-              <option value="1080p">1080p</option>
-              <option value="720p">720p</option>
-            </select>
+            <span id="settings-resolution-label" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Resolution</span>
+            <div id="settings-resolution-mount"></div>
           </div>
           <div>
-            <label for="settings-image-format" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Image Format</label>
-            <select id="settings-image-format" class="themed-select w-full px-2 py-1.5 rounded-lg text-xs font-medium">
-              <option value="Original">Original</option>
-              <option value="PNG">PNG</option>
-              <option value="WebP">WebP</option>
-              <option value="JPG">JPG</option>
-            </select>
+            <span id="settings-image-format-label" class="block text-[11px] font-medium mb-1" style="color: var(--text-secondary);">Image Format</span>
+            <div id="settings-image-format-mount"></div>
           </div>
         </div>
 

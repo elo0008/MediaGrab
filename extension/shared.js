@@ -139,6 +139,19 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       chrome.runtime.sendMessage({ action:"cancel" });
     }, "danger"));
     else if (file) {
+      if (UI.canTrimFile(file)) {
+        const trimBtn = button("", async () => {
+          try {
+            const reply = await chrome.runtime.sendMessage({ action: "openEditor", path: file.path });
+            if (reply?.error) show(reply.error);
+          } catch {
+            show("Could not reach MediaGrab. Refresh this page and try again.");
+          }
+        }, "ghost toast-action", "scissors");
+        trimBtn.title = "Trim in editor";
+        trimBtn.setAttribute("aria-label", trimBtn.title);
+        row.append(trimBtn);
+      }
       const reveal = button("", () => chrome.runtime.sendMessage({action:"show", file}), "ghost toast-action", "folder");
       reveal.title = "Show in folder";
       reveal.setAttribute("aria-label", reveal.title);
@@ -301,7 +314,13 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     const heights = [0,2160,1440,1080,720,480,360,240,144];
     let last, prefs;
     try {
-      const stored = await chrome.storage.local.get({ [key]: null, videoFormat: "MP4", resolution: "1080p", imageFormat: "Original" });
+      const stored = await chrome.storage.local.get({
+        [key]: null,
+        videoFormat: "MP4",
+        resolution: "1080p",
+        imageFormat: "Original",
+        companionCapabilities: null,
+      });
       last = stored[key];
       prefs = stored;
     } catch {} finally {
@@ -311,7 +330,9 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     const defaultFmt = video ? String(prefs?.videoFormat || "mp4").toLowerCase() : String(prefs?.imageFormat || "original").toLowerCase();
     const resMap = { Best: 0, "4K": 2160, "1080p": 1080, "720p": 720 };
     const defaultHeight = resMap[prefs?.resolution] ?? 0;
-    let format = formats.includes(last?.format) ? last.format : (formats.includes(defaultFmt) ? defaultFmt : formats[0]);
+    let format = media.defaultFormat && formats.includes(media.defaultFormat)
+      ? media.defaultFormat
+      : (formats.includes(last?.format) ? last.format : (formats.includes(defaultFmt) ? defaultFmt : formats[0]));
     let height = heights.includes(last?.height) ? last.height : (heights.includes(defaultHeight) ? defaultHeight : 0);
 
     const formatButtons = [];
@@ -454,8 +475,28 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const x = event.clientX, y = event.clientY;
-    const { forViewer, thumbnail, readFrame, allItems, allCount, collectAll, openPostToDownloadAll, postURL, ...data } = media;
-    const items = [{ symbol: "download", label: "Download " + media.type, run: () => perform(data, false) }];
+    const { forViewer, thumbnail, readFrame, allItems, allCount, collectAll, openPostToDownloadAll, postURL, defaultFormat, downloadLabel, ...data } = media;
+    const items = [{ symbol: "download", label: downloadLabel || ("Download " + media.type), run: () => perform(data, false) }];
+    if (media.type === "video") {
+      items.push({
+        symbol: "scissors",
+        label: "Trim & download",
+        run: async () => {
+          try {
+            const reply = await chrome.runtime.sendMessage({
+              action: "openEditor",
+              url: data.url,
+              videoNumber: data.videoNumber,
+              mediaId: data.mediaId,
+              defaultFormat: defaultFormat || "mp4",
+            });
+            if (reply?.error) show(reply.error);
+          } catch {
+            show("Could not reach MediaGrab. Refresh this page and try again.");
+          }
+        },
+      });
+    }
     if (openPostToDownloadAll && (postURL || media.url)) {
       items.push({
         symbol: "external",

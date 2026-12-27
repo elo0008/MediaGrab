@@ -49,6 +49,15 @@ about setup.
   tokens, headers or messages. The separate Instagram **Save current frame**
   option was tested with a sample video on a simulated page. Chrome can block frame capture.
 - For a link, paste a public URL in the popup and click **Download**.
+  With the companion connected, MediaGrab probes the link's metadata (no
+  download) to show the real available video qualities and audio options.
+  If your default is video but the link is audio-only, it selects MP3
+  automatically and notes the fallback. On `music.youtube.com`, both pasted
+  links and the hotkey gesture on song rows, song cards, top-result cards, the
+  bottom playback bar and the now-playing artwork/video default to MP3
+  (downloading only the single track, never the playlist; albums, artists,
+  playlists, mixes and ads are ignored). On older companions without probing, it shows
+  **Update MediaGrab to use this** and falls back to the standard controls.
   Availability depends on the site and the media. The companion is required
   for pasted links, video, audio and video conversion.
 - Use Settings to change the shortcut or download defaults. Images use
@@ -56,6 +65,15 @@ about setup.
   saves images to its Downloads location.
 - **Enable on all websites** is optional and off by default. Enabling it
   requests broad website access. Refresh existing tabs after changing it.
+- **Trim editor** — choose **Trim & download** from the on-page menu or popup
+  (video and audio only), or click the scissors icon on a companion-saved
+  video or audio download card to edit a copy without changing the original
+  (images, thumbnails, saved frames and ZIPs do not show the scissors icon). The editor opens
+  in a new tab with real video/audio preview, timeline splitting, multi-range
+  removal, a smooth background scrubbing preview and accurate FFmpeg export.
+  The preview file is served strictly on this PC over `127.0.0.1` using a random
+  port and token, and the temporary session folder is deleted when the editor
+  tab closes (or on the next start).
 - Use **Open in new tab** to view supported media or **Open thumbnail in new tab**
   to inspect a cover. Instagram Reels and some streams do not offer a playable
   viewer link. Signed media links can expire.
@@ -110,6 +128,10 @@ private information before attaching them to an issue.
 
 - **YouTube** — live watch pages, search tiles and the Shorts player saved
   videos with audio and thumbnails. Home tiles were tested with mocks.
+- **YouTube Music** — verified live in Chrome across song rows, song cards,
+  top-result cards, the bottom playback bar (maximized and minimized) and the
+  now-playing artwork/video, defaulting to MP3 for single tracks only. Run the
+  automated regression tests with `node tests/youtube-music.cjs`.
 - **Reddit** — image and video gestures were tested live. Two saved gallery
   views each produced six ordered JPEGs using the original image links.
 - **X** — image gestures worked on the timeline and multi-image posts, and

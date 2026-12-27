@@ -1,0 +1,293 @@
+/* Shared custom dropdown — matches mockups/components.html in light and dark. */
+.mg-dd {
+  position: relative;
+  display: inline-block;
+  width: 100%;
+  min-width: 0;
+}
+
+.mg-dd-trigger {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid var(--border-subtle, var(--ed-border-strong));
+  background: var(--bg-surface-subtle, var(--ed-surface-alt));
+  color: var(--text-primary, var(--ed-text));
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.mg-dd.compact .mg-dd-trigger {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-surface, var(--ed-surface));
+}
+
+.mg-dd-trigger:hover {
+  border-color: var(--border-strong, rgba(148, 163, 184, 0.35));
+  background: var(--bg-surface-hover, var(--ed-surface-alt));
+}
+
+.mg-dd.is-open .mg-dd-trigger,
+.mg-dd-trigger:focus-visible {
+  border-color: #6c72ff;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22);
+  background: var(--bg-surface, var(--ed-surface));
+}
+
+[data-theme="dark"] .mg-dd-trigger {
+  background: #11131b;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #f1f5f9;
+}
+
+[data-theme="dark"] .mg-dd-trigger:hover {
+  border-color: rgba(255, 255, 255, 0.18);
+  background: #151822;
+}
+
+[data-theme="dark"] .mg-dd.is-open .mg-dd-trigger,
+[data-theme="dark"] .mg-dd-trigger:focus-visible {
+  border-color: #6c72ff;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.22);
+  background: #141722;
+}
+
+.mg-dd-trigger-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.mg-dd-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mg-dd-pill {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 6px;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.1;
+  background: var(--bg-surface-hover, rgba(0, 0, 0, 0.05));
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
+  color: var(--text-secondary, #52525b);
+}
+
+[data-theme="dark"] .mg-dd-pill {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.08);
+  color: #94a3b8;
+}
+
+.mg-dd-chevron {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--text-muted, #71717a);
+  transition: transform 200ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[data-theme="dark"] .mg-dd-chevron {
+  color: #94a3b8;
+}
+
+.mg-dd.is-open .mg-dd-chevron {
+  transform: rotate(180deg);
+}
+
+/* Floating menu panel (fixed to viewport so it never clips or causes scroll) */
+.mg-dd-menu {
+  position: fixed;
+  z-index: 9999;
+  min-width: 112px;
+  padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.1));
+  background: var(--bg-surface, #ffffff);
+  box-shadow: 0 8px 20px -6px rgba(24, 23, 21, 0.1), 0 2px 6px -2px rgba(24, 23, 21, 0.04);
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms cubic-bezier(0.16, 1, 0.3, 1), transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.mg-dd-menu::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.mg-dd-menu[data-dir="up"] {
+  transform-origin: bottom center;
+  transform: translateY(6px) scale(0.98);
+  box-shadow: 0 -8px 20px -6px rgba(24, 23, 21, 0.1), 0 2px 6px rgba(24, 23, 21, 0.04);
+}
+
+.mg-dd-menu[data-dir="down"] {
+  transform-origin: top center;
+  transform: translateY(-6px) scale(0.98);
+}
+
+.mg-dd-menu.open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+}
+
+[data-theme="dark"] .mg-dd-menu {
+  background: #161924;
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.05),
+    0 10px 26px -8px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="dark"] .mg-dd-menu[data-dir="up"] {
+  box-shadow:
+    inset 0 1px 0 0 rgba(255, 255, 255, 0.05),
+    0 -10px 26px -8px rgba(0, 0, 0, 0.56),
+    0 2px 8px rgba(0, 0, 0, 0.34);
+}
+
+.mg-dd-group-label {
+  padding: 6px 10px 4px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted, #71717a);
+  user-select: none;
+}
+
+.mg-dd-divider {
+  margin: 6px 0;
+  border-top: 1px solid var(--border-subtle, rgba(0, 0, 0, 0.08));
+}
+
+[data-theme="dark"] .mg-dd-divider {
+  border-top-color: rgba(255, 255, 255, 0.07);
+}
+
+.mg-dd-option {
+  width: 100%;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text-primary, #181715);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.mg-dd-menu.compact .mg-dd-option {
+  padding: 6px 9px;
+  font-size: 12px;
+}
+
+[data-theme="dark"] .mg-dd-option {
+  color: #e2e8f0;
+}
+
+.mg-dd-option:hover,
+.mg-dd-option.is-focused {
+  background: var(--bg-surface-hover, rgba(0, 0, 0, 0.05));
+}
+
+[data-theme="dark"] .mg-dd-option:hover,
+[data-theme="dark"] .mg-dd-option.is-focused {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.mg-dd-option.is-selected {
+  background: var(--accent-soft, rgba(79, 70, 229, 0.1));
+  color: var(--accent-text, #4338ca);
+  font-weight: 600;
+}
+
+[data-theme="dark"] .mg-dd-option.is-selected {
+  background: rgba(99, 102, 241, 0.16);
+  color: #a5b4fc;
+}
+
+.mg-dd-option.is-selected:hover,
+.mg-dd-option.is-selected.is-focused {
+  background: rgba(99, 102, 241, 0.22);
+}
+
+.mg-dd-opt-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.mg-dd-opt-icon {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--text-muted, #71717a);
+}
+
+.mg-dd-option.is-selected .mg-dd-opt-icon {
+  color: var(--accent, #6366f1);
+}
+
+[data-theme="dark"] .mg-dd-opt-icon {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .mg-dd-option.is-selected .mg-dd-opt-icon {
+  color: #818cf8;
+}
+
+.mg-dd-check {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: #6c72ff;
+  opacity: 0;
+}
+
+.mg-dd-option.is-selected .mg-dd-check {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mg-dd-trigger,
+  .mg-dd-chevron,
+  .mg-dd-menu,
+  .mg-dd-option {
+    transition-duration: 0.01ms !important;
+  }
+}
