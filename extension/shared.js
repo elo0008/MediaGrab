@@ -117,6 +117,106 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   let autoFadeTimer = null;
   let autoRemoveTimer = null;
   let lastJobCount = 0;
+  const collectingItems = new Map();
+  let lastQueueJobs = [];
+  let lastQueueBatch = null;
+  let collectSeq = 0;
+
+  function mergedQueueJobs() {
+    const local = [...collectingItems.values()].map(entry => entry.job);
+    return local.length ? [...local, ...lastQueueJobs] : lastQueueJobs;
+  }
+
+  function refreshQueueWidget() {
+    renderOnPageQueue(mergedQueueJobs(), lastQueueBatch);
+  }
+
+  function startGalleryCollection(collectAll, count, zipName, existingEntry = null) {
+    if (notice?.host.isConnected) {
+      clearNoticeTimers(notice);
+      notice.host.remove();
+      notice = null;
+    }
+    const id = existingEntry ? existingEntry.id : `collect-${Date.now()}-${++collectSeq}`;
+    const controller = new AbortController();
+    let timedOut = false;
+    const entry = existingEntry || {
+      id,
+      collectAll,
+      count,
+      zipName,
+      cancelled: false,
+      controller,
+      timeoutId: null,
+      job: {
+        id,
+        kind: "downloadAll",
+        status: "active",
+        phase: "starting",
+        title: zipName || "Gallery",
+        progress: `Collecting ${count} slides…`,
+        percent: 0,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      },
+    };
+    const resetInactivityTimer = () => {
+      if (entry.timeoutId) clearTimeout(entry.timeoutId);
+      entry.timeoutId = setTimeout(() => {
+        timedOut = true;
+        try { controller.abort(); } catch {}
+      }, 25000);
+    };
+    entry.cancelled = false;
+    entry.controller = controller;
+    entry.job.status = "active";
+    entry.job.phase = "starting";
+    entry.job.error = undefined;
+    entry.job.progress = `Collecting ${count} slides…`;
+    entry.job.updatedAt = Date.now();
+    collectingItems.set(id, entry);
+    hasTabQueue = true;
+    widgetDismissed = false;
+    resetInactivityTimer();
+    refreshQueueWidget();
+
+    const onProgress = (done, total) => {
+      if (entry.cancelled || !collectingItems.has(id)) return;
+      resetInactivityTimer();
+      if (Number.isInteger(done) && Number.isInteger(total) && total > 0) {
+        entry.job.progress = `Collecting ${done} of ${total} slides…`;
+        entry.job.updatedAt = Date.now();
+        refreshQueueWidget();
+      }
+    };
+
+    Promise.resolve()
+      .then(() => collectAll(controller.signal, onProgress))
+      .then(collected => {
+        clearTimeout(entry.timeoutId);
+        if (entry.cancelled || !collectingItems.has(id)) return;
+        if (!Array.isArray(collected) || collected.length < 2) {
+          entry.job.status = "failed";
+          entry.job.error = timedOut ? "Timed out collecting slides." : "Could not collect all slides.";
+          entry.job.progress = entry.job.error;
+          entry.job.updatedAt = Date.now();
+          refreshQueueWidget();
+          return;
+        }
+        collectingItems.delete(id);
+        refreshQueueWidget();
+        performAll(collected, zipName);
+      })
+      .catch(() => {
+        clearTimeout(entry.timeoutId);
+        if (entry.cancelled || !collectingItems.has(id)) return;
+        entry.job.status = "failed";
+        entry.job.error = timedOut ? "Timed out collecting slides." : "Could not collect all slides.";
+        entry.job.progress = entry.job.error;
+        entry.job.updatedAt = Date.now();
+        refreshQueueWidget();
+      });
+  }
 
   function clearWidgetTimers(force = false) {
     if (widgetClosing && !force) return;
@@ -287,6 +387,25 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       fadeTop,
       fadeBottom,
       onAction: (action, job) => {
+        if (typeof job.id === "string" && job.id.startsWith("collect-")) {
+          const entry = collectingItems.get(job.id);
+          if (!entry) return;
+          if (action === "cancel") {
+            entry.cancelled = true;
+            clearTimeout(entry.timeoutId);
+            try { entry.controller?.abort(); } catch {}
+            collectingItems.delete(job.id);
+            refreshQueueWidget();
+          } else if (action === "retry") {
+            startGalleryCollection(entry.collectAll, entry.count, entry.zipName, entry);
+          } else if (action === "remove") {
+            entry.cancelled = true;
+            clearTimeout(entry.timeoutId);
+            collectingItems.delete(job.id);
+            refreshQueueWidget();
+          }
+          return;
+        }
         if (action === "cancel") chrome.runtime.sendMessage({ action: "cancel", id: job.id });
         else if (action === "retry") chrome.runtime.sendMessage({ action: "retryDownload", id: job.id, async: true });
         else if (action === "remove") chrome.runtime.sendMessage({ action: "removeDownload", id: job.id });
@@ -318,7 +437,18 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       fadeOutQueueWidget(true);
     });
     clearBtn.addEventListener("click", () => chrome.runtime.sendMessage({ action: "clearFinished" }));
-    window.MGQueue.wireConfirmCancelAll(cancelAllBtn, () => chrome.runtime.sendMessage({ action: "cancelAll" }));
+    window.MGQueue.wireConfirmCancelAll(cancelAllBtn, () => {
+      for (const entry of [...collectingItems.values()]) {
+        if (entry.job.status === "active") {
+          entry.cancelled = true;
+          clearTimeout(entry.timeoutId);
+          try { entry.controller?.abort(); } catch {}
+          collectingItems.delete(entry.id);
+        }
+      }
+      refreshQueueWidget();
+      chrome.runtime.sendMessage({ action: "cancelAll" });
+    });
 
     queueWidget = {
       host, box, expanded, expSummary, cancelAllBtn, clearBtn, closeBtn,
@@ -395,8 +525,14 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   chrome.runtime?.onMessage?.addListener(message => {
     if (message.action === "downloadsUpdated") {
       hasTabQueue = true;
-      if (notice?.host.isConnected && notice.running) notice.host.remove();
-      renderOnPageQueue(message.jobs || [], message.batch || null);
+      lastQueueJobs = Array.isArray(message.jobs) ? message.jobs : [];
+      lastQueueBatch = message.batch || null;
+      if (notice?.host.isConnected) {
+        clearNoticeTimers(notice);
+        notice.host.remove();
+        notice = null;
+      }
+      refreshQueueWidget();
       return;
     }
     if (pending && message.action === "downloadStatus" && !hasTabQueue) show(message.state.text);
@@ -810,8 +946,9 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     event.preventDefault();
     event.stopImmediatePropagation();
     const x = event.clientX, y = event.clientY;
-    const { forViewer, thumbnail, readFrame, allItems, allCount, collectAll, openPostToDownloadAll, postURL, defaultFormat, downloadLabel, ...data } = media;
-    const items = [{ symbol: "download", label: downloadLabel || ("Download " + media.type), run: () => perform(data, false) }];
+    const { forViewer, thumbnail, readFrame, allItems, allCount, collectAll, openPostToDownloadAll, postURL, defaultFormat, downloadLabel, directVideo, ...data } = media;
+    const downloadData = directVideo && media.type === "video" ? { ...data, url: directVideo } : data;
+    const items = [{ symbol: "download", label: downloadLabel || ("Download " + media.type), run: () => perform(downloadData, false) }];
     if (media.type === "video") {
       items.push({
         symbol: "scissors",
@@ -820,7 +957,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
           try {
             const reply = await chrome.runtime.sendMessage({
               action: "openEditor",
-              url: data.url,
+              url: downloadData.url,
               videoNumber: data.videoNumber,
               mediaId: data.mediaId,
               defaultFormat: defaultFormat || "mp4",
@@ -852,19 +989,9 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       items.push({
         symbol: "download",
         label: `Download all (${count})`,
-        async run() {
+        run() {
           if (Array.isArray(allItems) && allItems.length >= 2) return performAll(allItems, zipName);
-          if (pending) return;
-          pending = true;
-          cancelBatch = false;
-          show(`Collecting ${count} slides...`);
-          let collected;
-          try { collected = await collectAll(); } catch {}
-          pending = false;
-          if (!Array.isArray(collected) || collected.length < 2) {
-            return show("Could not collect all slides. Try again or download slides individually.");
-          }
-          return performAll(collected, zipName);
+          return startGalleryCollection(collectAll, count, zipName);
         }
       });
     }
@@ -892,7 +1019,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
     }
     items.push({
       symbol: "settings", label: "More formats",
-      run: () => moreFormats(media, x, y)
+      run: () => moreFormats(directVideo && media.type === "video" ? { ...media, url: directVideo } : media, x, y)
     });
     if (missing && media.type === "video") {
       items[0].symbol = "lock";

@@ -166,7 +166,7 @@
     if (!postID || count < 2 || count > 50) return {};
     const image = url => ({type:"image", site:"reddit", url});
     const video = url => ({type:"video", site:"reddit", url});
-    return {postID:"reddit_" + postID, allCount:count, async collectAll() {
+    return {postID:"reddit_" + postID, allCount:count, async collectAll(signal, onProgress) {
       const dom = Array.from({length:count}, (_, i) => {
         const li = pages.get(i+1);
         const player = li?.querySelector(players);
@@ -180,12 +180,13 @@
       });
       try {
         const res = await fetch(location.origin + "/comments/" + postID + "/.json?raw_json=1",
-          {credentials:"omit"});
+          {credentials:"omit", signal});
         if (res.ok) {
           const data = (await res.json())?.[0]?.data?.children?.[0]?.data;
           const entries = data?.gallery_data?.items;
           if (Array.isArray(entries) && entries.length >= count && entries.length <= 50) {
             return entries.map(({media_id:id}, i) => {
+              if (typeof onProgress === "function") onProgress(i + 1, entries.length);
               const m = data.media_metadata?.[id];
               const url = mediaLink(m?.dashUrl || m?.dash_url || m?.s?.mp4 || m?.s?.u);
               if (url || m?.e === "RedditVideo" || m?.m?.startsWith("video/") || dom[i]?.type === "video") {

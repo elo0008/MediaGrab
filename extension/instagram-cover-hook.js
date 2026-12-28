@@ -5,6 +5,7 @@
   const cdnRe = /^(?:[\w.-]+\.cdninstagram\.com|(?:instagram|scontent|video)[\w.-]*\.fbcdn\.net)$/;
   const buffer = new Map();
   const storyBuffer = new Map();
+  const videoBuffer = new Map();
 
   function recordEntries(entries) {
     for (const { code, url } of entries) {
@@ -15,6 +16,18 @@
     }
     try {
       window.postMessage({ source: "mediagrab-ig-covers", entries }, location.origin);
+    } catch {}
+  }
+
+  function recordVideos(entries) {
+    for (const entry of entries) {
+      if (videoBuffer.size >= 500 && !videoBuffer.has(entry.code)) {
+        videoBuffer.delete(videoBuffer.keys().next().value);
+      }
+      videoBuffer.set(entry.code, entry);
+    }
+    try {
+      window.postMessage({ source: "mediagrab-ig-videos", entries }, location.origin);
     } catch {}
   }
 
@@ -106,6 +119,11 @@
         window.postMessage({ source: "mediagrab-ig-stories", entries: [...storyBuffer.values()] }, location.origin);
       } catch {}
     }
+    if (videoBuffer.size) {
+      try {
+        window.postMessage({ source: "mediagrab-ig-videos", entries: [...videoBuffer.values()] }, location.origin);
+      } catch {}
+    }
   });
 
   function validCdnUrl(raw, { rejectProfilePic = false, rejectManifest = false } = {}) {
@@ -177,20 +195,34 @@
     const seen = new Set();
     const storyEntries = [];
     const seenStories = new Set();
+    const videoEntries = [];
+    const seenVideos = new Set();
 
     function walk(node, depth) {
       if (!node || typeof node !== "object" || depth > 18) return;
-      if (entries.length >= 120 && storyEntries.length >= 120) return;
+      if (entries.length >= 120 && storyEntries.length >= 120 && videoEntries.length >= 120) return;
 
-      // Reels / post covers (existing behavior unchanged)
-      if (entries.length < 120 &&
-          typeof node.code === "string" && codeRe.test(node.code) &&
-          (node.media_type === 2 || Array.isArray(node.video_versions)) &&
-          !seen.has(node.code)) {
-        const url = pickCover(node);
-        if (url) {
-          seen.add(node.code);
-          entries.push({ code: node.code, url });
+      // Reels / post covers & direct progressive video_versions
+      if (typeof node.code === "string" && codeRe.test(node.code) &&
+          (node.media_type === 2 || Array.isArray(node.video_versions))) {
+        if (entries.length < 120 && !seen.has(node.code)) {
+          const url = pickCover(node);
+          if (url) {
+            seen.add(node.code);
+            entries.push({ code: node.code, url });
+          }
+        }
+        if (videoEntries.length < 120 && !seenVideos.has(node.code) &&
+            node.product_type !== "story" && !Array.isArray(node.carousel_media)) {
+          const videoUrl = pickProgressiveVideo(node.video_versions);
+          if (videoUrl) {
+            seenVideos.add(node.code);
+            videoEntries.push({
+              code: node.code,
+              videoUrl,
+              hasAudio: node.has_audio === true,
+            });
+          }
         }
       }
 
@@ -225,6 +257,7 @@
     try { walk(data, 0); } catch { return; }
     if (entries.length) recordEntries(entries);
     if (storyEntries.length) recordStories(storyEntries);
+    if (videoEntries.length) recordVideos(videoEntries);
   }
 
   try {

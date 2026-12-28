@@ -366,12 +366,58 @@ function testFiberPkLookup() {
   assert.strictEqual(h.getResolver()(makeEvent(500, 350)), undefined);
 }
 
+// 5. Reel ownership: active playing video matching URL code gets directVideo even with equal-size paused videos;
+//    a paused video without a permalink never steals the URL code's video.
+function testReelOwnership() {
+  const h = makeHarness("/reels/ReelCodeA/");
+  h.dispatchRawMessage({
+    source: "mediagrab-ig-videos",
+    entries: [
+      { code: "ReelCodeA", videoUrl: "https://instagram.fxxx.fbcdn.net/v/reel_a.mp4", hasAudio: true },
+    ],
+  });
+  const mkVid = (left, top, paused) => {
+    const v = new h.VideoEl();
+    v.src = "blob:https://www.instagram.com/vid";
+    v.currentSrc = v.src;
+    v.paused = paused;
+    v.poster = "";
+    v.getBoundingClientRect = () => ({ left, top, right: left + 265, bottom: top + 353, width: 265, height: 353 });
+    v.checkVisibility = () => true;
+    v.closest = () => null;
+    v.matches = () => false;
+    v.parentElement = null;
+    return v;
+  };
+  const playingA = mkVid(140, 88, false);
+  const pausedB = mkVid(406, 88, true);
+  const scope = {
+    matches: sel => sel === "main",
+    querySelectorAll: sel => (sel === "video, img" || sel === "video") ? [playingA, pausedB] : [],
+  };
+  playingA.parentElement = scope;
+  pausedB.parentElement = scope;
+  h.setElements([playingA, pausedB]);
+
+  const evA = { clientX: 200, clientY: 200, composedPath: () => [playingA, scope] };
+  const resA = h.getResolver()(evA);
+  assert.ok(resA, "playing reel matching URL code should resolve");
+  assert.strictEqual(resA.directVideo, "https://instagram.fxxx.fbcdn.net/v/reel_a.mp4");
+  assert.strictEqual(resA.verifyAudio, true);
+
+  const evB = { clientX: 460, clientY: 200, composedPath: () => [pausedB, scope] };
+  const resB = h.getResolver()(evB);
+  assert.ok(resB, "paused neighbour returns menu fallback");
+  assert.strictEqual(resB.directVideo, undefined, "paused neighbour without permalink must NOT borrow ReelCodeA directVideo");
+}
+
 (async () => {
   await testHookParsing();
   testBareStoryPath();
   testHighlightIgnored();
   testFiberPkLookup();
-  console.log("instagram-stories tests passed (4/4)");
+  testReelOwnership();
+  console.log("instagram-stories tests passed (5/5)");
 })().catch(err => {
   console.error(err);
   process.exit(1);

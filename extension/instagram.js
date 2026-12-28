@@ -6,6 +6,7 @@
   const storyUrlPattern = /^\/stories\/(?!highlights\/)([^/]+)\/(\d{6,30})\/?$/;
   const capturedCovers = new Map();
   const capturedStories = new Map();
+  const capturedVideos = new Map();
 
   function validCdnUrl(value, rejectPathname) {
     if (typeof value !== "string" || !URL.canParse(value)) return null;
@@ -40,6 +41,17 @@
         const valid = validCdnUrl(url, p => p.includes("profile_pic"));
         if (!valid) continue;
         storeLru(capturedCovers, code, valid);
+      }
+      return;
+    }
+    if (data.source === "mediagrab-ig-videos") {
+      for (const entry of data.entries) {
+        if (!entry || typeof entry !== "object") continue;
+        const { code, hasAudio } = entry;
+        if (typeof code !== "string" || !codePattern.test(code)) continue;
+        const videoUrl = validCdnUrl(entry.videoUrl, p => /\.mpd$/i.test(p));
+        if (!videoUrl) continue;
+        storeLru(capturedVideos, code, { code, videoUrl, hasAudio: hasAudio === true });
       }
       return;
     }
@@ -98,6 +110,32 @@
     }
     return candidates.filter(c => c?.url).sort((a,b) => b.width*b.height - a.width*a.height)
       .map(c => c.url);
+  }
+
+  function pageDirectVideo(code) {
+    let bestUrl = null;
+    let bestArea = -1;
+    for (const script of document.querySelectorAll('script[type="application/json"]')) {
+      const text = script.textContent;
+      if (!text.includes(code) || !text.includes("video_versions")) continue;
+      try {
+        JSON.parse(text, (_, item) => {
+          if (item?.code !== code || item.product_type === "story" || Array.isArray(item.carousel_media)) return item;
+          if (!Array.isArray(item.video_versions)) return item;
+          for (const v of item.video_versions) {
+            const valid = validCdnUrl(v?.url, p => /\.mpd$/i.test(p));
+            if (!valid) continue;
+            const area = (Number(v.width) || 0) * (Number(v.height) || 0);
+            if (area >= bestArea) {
+              bestArea = area;
+              bestUrl = valid;
+            }
+          }
+          return item;
+        });
+      } catch { /* Partial script during navigation is not a match. */ }
+    }
+    return bestUrl || capturedVideos.get(code)?.videoUrl || null;
   }
 
   function carouselVideo(code, index, versions) {
@@ -234,7 +272,7 @@
     return null;
   }
 
-  async function stepCarousel(root, code, totalSlides) {
+  async function stepCarousel(root, code, totalSlides, onProgress) {
     const initial = carouselDots(root);
     if (!initial || initial.dots.length !== totalSlides) return null;
     const originalIndex = initial.activeIndex;
@@ -286,6 +324,7 @@
             break;
           }
         }
+        if (typeof onProgress === "function") onProgress(idx + 1, totalSlides);
       }
     } finally {
       // Restore the original slide
@@ -487,6 +526,7 @@
           const code = linkMatch[2];
           const base = "https://www.instagram.com" + link.pathname;
           const bgUrl = getComputedStyle(tileBg).backgroundImage.match(/^url\(["']?(https:\/\/[^"')]+)["']?\)$/)[1];
+          const directVideo = pageDirectVideo(code);
           const covers = [bgUrl, ...pageCovers(code, 1, false)].filter(value => {
             if (!value || !URL.canParse(value)) return false;
             const src = new URL(value);
@@ -494,6 +534,8 @@
           });
           return {
             type: "video", site: "instagram", url: base, videoNumber: 1,
+            directVideo: directVideo || undefined,
+            verifyAudio: Boolean(directVideo),
             postURL: base, postID: code, hideOpenInNewTab: true,
             thumbnail: videoArtwork("instagram", covers, "instagram_" + code + "_1"),
           };
@@ -603,11 +645,18 @@
         return src.protocol === "https:" && cdn.test(src.hostname) && !src.pathname.includes("profile_pic");
       });
       const isReel = match[1] === "reel" || match[1] === "reels" || Boolean(link?.querySelector('svg[aria-label="Clip"]'));
+      const urlMatchesCode = location.pathname.match(post)?.[2] === code;
+      const ownedVideo = (!ambiguous && (Boolean(permalink) ||
+        (urlMatchesCode && (scope.querySelectorAll("video").length === 1 || (playing && isOnlyPrimaryVideo(target, scope)))))) ||
+        (urlMatchesCode && playing && !target.paused);
+      const directVideo = ownedVideo && !carousel && index === 1 ? pageDirectVideo(code) : null;
       const popupHasDots = isPopupCarousel && Boolean(controls);
       const canStep = !isPopupCarousel && carousel && !allItems && dotInfo && dotInfo.dots.length >= 2;
       return { type: "video", site: "instagram", url: base, videoNumber: index, allItems,
+        directVideo: directVideo || undefined,
+        verifyAudio: Boolean(directVideo),
         allCount: canStep ? dotInfo.dots.length : undefined,
-        collectAll: canStep ? () => stepCarousel(carouselRoot, code, dotInfo.dots.length) : undefined,
+        collectAll: canStep ? (_signal, onProgress) => stepCarousel(carouselRoot, code, dotInfo.dots.length, onProgress) : undefined,
         openPostToDownloadAll: (isGridCarouselTile && !allItems) || (popupHasDots && !isReel),
         postURL: base,
         postID: code,
@@ -621,7 +670,7 @@
       postURL: base,
       postID: match[2], imageNumber: index, allItems,
       allCount: canStep ? dotInfo.dots.length : undefined,
-      collectAll: canStep ? () => stepCarousel(carouselRoot, match[2], dotInfo.dots.length) : undefined,
+      collectAll: canStep ? (_signal, onProgress) => stepCarousel(carouselRoot, match[2], dotInfo.dots.length, onProgress) : undefined,
       openPostToDownloadAll: (isGridCarouselTile && !allItems) || popupHasDots };
   }, active => {
     held = active;

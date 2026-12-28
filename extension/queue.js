@@ -236,7 +236,9 @@ window.MGQueue = (() => {
           metaEl.classList.add("is-mono");
           metaEl.textContent = "Finishing · 100%";
         } else {
-          metaEl.textContent = "Starting download…";
+          metaEl.textContent = (typeof job.progress === "string" && job.progress.startsWith("Collecting"))
+            ? job.progress
+            : "Starting download…";
         }
         // Cancel stays enabled even while finishing!
         const cancelBtn = el("button", "mgq-pill-cancel", "Cancel");
@@ -392,6 +394,9 @@ window.MGQueue = (() => {
             } else if (vstate === "starting" || vstate === "finishing" || vstate === "queued") {
               existing.refs.titleEl.textContent = name;
               existing.refs.titleEl.title = name;
+              if (vstate === "starting" && typeof job.progress === "string" && job.progress.startsWith("Collecting")) {
+                existing.refs.metaEl.textContent = job.progress;
+              }
             }
           } else {
             const { card, refs } = buildCard(job, vstate);
