@@ -125,7 +125,7 @@
     try {
       document.documentElement.removeAttribute(YTM_ID_ATTR);
       window.dispatchEvent(new CustomEvent("mediagrab-ytm-resolve", {
-        detail: { x: event.clientX, y: event.clientY },
+        detail: JSON.stringify({ x: event.clientX, y: event.clientY }),
       }));
       const raw = document.documentElement.getAttribute(YTM_ID_ATTR);
       document.documentElement.removeAttribute(YTM_ID_ATTR);

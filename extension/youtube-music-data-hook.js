@@ -157,8 +157,10 @@
   window.addEventListener("mediagrab-ytm-resolve", event => {
     try {
       document.documentElement.removeAttribute(ATTR);
-      const x = event?.detail?.x;
-      const y = event?.detail?.y;
+      const rawDetail = event?.detail;
+      const coords = typeof rawDetail === "string" ? JSON.parse(rawDetail) : rawDetail;
+      const x = coords?.x;
+      const y = coords?.y;
       const result = resolveAtPoint(x, y);
       if (result?.id) {
         document.documentElement.setAttribute(ATTR, result.id);

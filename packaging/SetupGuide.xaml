@@ -60,39 +60,87 @@
   </Window.Resources>
   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
     <StackPanel Margin="26,20,26,18">
-      <TextBlock FontSize="28" FontWeight="Bold" Margin="0,0,0,15">One more step in Chrome</TextBlock>
-      <Border x:Name="UpdateNote" Background="#EBE9FF" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
-        <TextBlock><Bold>Already added MediaGrab?</Bold> Follow step 1, click Reload on MediaGrab, then refresh your open tabs. You can skip steps 2 and 3.</TextBlock>
-      </Border>
-      <Border Style="{StaticResource Step}">
-        <DockPanel>
-          <TextBlock Style="{StaticResource Number}">1</TextBlock>
-          <StackPanel>
-            <TextBlock Style="{StaticResource Heading}">Open the Extensions page</TextBlock>
-            <TextBlock>Copy the address below. Click the address bar at the top of Chrome, press <Bold>Ctrl + V</Bold> to paste, then press <Bold>Enter</Bold>.</TextBlock>
-            <Button x:Name="Address" Margin="0,10,0,0">Copy chrome://extensions</Button>
-          </StackPanel>
-        </DockPanel>
-      </Border>
-      <Border Style="{StaticResource Step}">
-        <DockPanel>
-          <TextBlock Style="{StaticResource Number}">2</TextBlock>
-          <StackPanel>
-            <TextBlock Style="{StaticResource Heading}">Turn on Developer mode</TextBlock>
-            <TextBlock>Use the switch at the top right of the Extensions page.</TextBlock>
-          </StackPanel>
-        </DockPanel>
-      </Border>
-      <Border Style="{StaticResource Step}">
-        <DockPanel>
-          <TextBlock Style="{StaticResource Number}">3</TextBlock>
-          <StackPanel>
-            <TextBlock Style="{StaticResource Heading}">Add MediaGrab</TextBlock>
-            <TextBlock>Come back here and copy the folder path below. In Chrome, click <Bold>Load unpacked</Bold>. Paste the path into the <Bold>Folder</Bold> box with <Bold>Ctrl + V</Bold>, then click <Bold>Select Folder</Bold>.</TextBlock>
-            <Button x:Name="Folder" Margin="0,10,0,0">Copy extension folder path</Button>
-          </StackPanel>
-        </DockPanel>
-      </Border>
+      <DockPanel Margin="0,0,0,14">
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+          <Button x:Name="TabChrome" Padding="14,6" Margin="0,0,6,0">Chrome</Button>
+          <Button x:Name="TabFirefox" Padding="14,6" Background="#E5E4F3" Foreground="#232238">Firefox</Button>
+        </StackPanel>
+        <TextBlock x:Name="TitleText" FontSize="26" FontWeight="Bold" VerticalAlignment="Center">One more step in Chrome</TextBlock>
+      </DockPanel>
+
+      <StackPanel x:Name="ChromePanel">
+        <Border x:Name="UpdateNoteChrome" Background="#EBE9FF" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+          <TextBlock><Bold>Already added MediaGrab?</Bold> Follow step 1, click Reload on MediaGrab, then refresh your open tabs. You can skip steps 2 and 3.</TextBlock>
+        </Border>
+        <Border Style="{StaticResource Step}">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Number}">1</TextBlock>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}">Open the Extensions page</TextBlock>
+              <TextBlock>Copy the address below. Click the address bar at the top of Chrome, press <Bold>Ctrl + V</Bold> to paste, then press <Bold>Enter</Bold>.</TextBlock>
+              <Button x:Name="Address" Margin="0,10,0,0">Copy chrome://extensions</Button>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{StaticResource Step}">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Number}">2</TextBlock>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}">Turn on Developer mode</TextBlock>
+              <TextBlock>Use the switch at the top right of the Extensions page.</TextBlock>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{StaticResource Step}">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Number}">3</TextBlock>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}">Add MediaGrab</TextBlock>
+              <TextBlock>Come back here and copy the folder path below. In Chrome, click <Bold>Load unpacked</Bold>. Paste the path into the <Bold>Folder</Bold> box with <Bold>Ctrl + V</Bold>, then click <Bold>Select Folder</Bold>.</TextBlock>
+              <Button x:Name="Folder" Margin="0,10,0,0">Copy extension folder path</Button>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+      </StackPanel>
+
+      <StackPanel x:Name="FirefoxPanel" Visibility="Collapsed">
+        <Border x:Name="UpdateNoteFirefox" Background="#EBE9FF" CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
+          <TextBlock><Bold>Already added MediaGrab?</Bold> Follow step 1 and click Reload on MediaGrab, then refresh your open tabs.</TextBlock>
+        </Border>
+        <Border Style="{StaticResource Step}">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Number}">1</TextBlock>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}">Open Firefox Add-on Debugging</TextBlock>
+              <TextBlock>Copy the address below. Click the address bar at the top of Firefox, press <Bold>Ctrl + V</Bold> to paste, then press <Bold>Enter</Bold>.</TextBlock>
+              <Button x:Name="FirefoxAddress" Margin="0,10,0,0">Copy about:debugging</Button>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{StaticResource Step}">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Number}">2</TextBlock>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}">Load MediaGrab in Firefox</TextBlock>
+              <TextBlock>Click <Bold>Load Temporary Add-on…</Bold>, paste the path below into the file box with <Bold>Ctrl + V</Bold>, and click <Bold>Open</Bold>. Temporary add-ons stay loaded until Firefox closes.</TextBlock>
+              <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                <Button x:Name="FirefoxManifest" Margin="0,0,8,0">Copy Firefox manifest path</Button>
+                <Button x:Name="FirefoxXpi" Background="#2E2D45">Copy .xpi path</Button>
+              </StackPanel>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+        <Border Style="{StaticResource Step}">
+          <DockPanel>
+            <TextBlock Style="{StaticResource Number}">3</TextBlock>
+            <StackPanel>
+              <TextBlock Style="{StaticResource Heading}">Pin MediaGrab and verify companion</TextBlock>
+              <TextBlock>Open the Extensions button in Firefox’s toolbar, pin MediaGrab, then open MediaGrab and click <Bold>Check companion</Bold>.</TextBlock>
+            </StackPanel>
+          </DockPanel>
+        </Border>
+      </StackPanel>
+
       <DockPanel Margin="0,4,0,0">
         <Button DockPanel.Dock="Right" x:Name="Done" Margin="14,0,0,0" Background="#2E2D45" IsCancel="True">Done</Button>
         <TextBlock VerticalAlignment="Center" FontSize="14" Foreground="#58596A">Need these steps later? Search for <Bold>MediaGrab setup guide</Bold> in the Start menu.</TextBlock>

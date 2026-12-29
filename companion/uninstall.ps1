@@ -1,14 +1,24 @@
 $ErrorActionPreference = 'Stop'
 $name = 'com.media_grabber.host'
-$key = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$name"
-$manifestPath = Join-Path $PSScriptRoot "$name.json"
-if (Test-Path -LiteralPath $key) {
-    if ((Get-Item -LiteralPath $key).GetValue('') -ne $manifestPath) {
-        throw 'The registration belongs to another installation.'
+$registrations = @(
+    @{
+        Key = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$name"
+        Path = (Join-Path $PSScriptRoot "$name.json")
+    },
+    @{
+        Key = "HKCU:\Software\Mozilla\NativeMessagingHosts\$name"
+        Path = (Join-Path $PSScriptRoot "$name.firefox.json")
     }
-    Remove-Item -LiteralPath $key
+)
+foreach ($entry in $registrations) {
+    if (Test-Path -LiteralPath $entry.Key) {
+        if ((Get-Item -LiteralPath $entry.Key).GetValue('') -ne $entry.Path) {
+            throw "The registration at $($entry.Key) belongs to another installation."
+        }
+        Remove-Item -LiteralPath $entry.Key
+    }
+    if (Test-Path -LiteralPath $entry.Path) {
+        Remove-Item -LiteralPath $entry.Path
+    }
 }
-if (Test-Path -LiteralPath $manifestPath) {
-    Remove-Item -LiteralPath $manifestPath
-}
-Write-Host 'Companion registration removed.'
+Write-Host 'Companion registration removed for Chrome and Firefox.'

@@ -70,6 +70,27 @@ class EditorServerTests(unittest.TestCase):
                 self.assertEqual(res.status, 404)
                 conn.close()
 
+                # Extension CORS origins (Chrome & Firefox allowed, web origins omitted)
+                for ext_origin in (
+                    "chrome-extension://fiobiginnlmmgbnijjdimhnocnhmehff",
+                    "moz-extension://12345678-1234-1234-1234-123456789abc",
+                ):
+                    conn = http.client.HTTPConnection("127.0.0.1", parsed.port, timeout=5)
+                    conn.request("GET", parsed.path, headers={"Origin": ext_origin})
+                    res = conn.getresponse()
+                    res.read()
+                    self.assertEqual(res.status, 200)
+                    self.assertEqual(res.getheader("Access-Control-Allow-Origin"), ext_origin)
+                    conn.close()
+
+                conn = http.client.HTTPConnection("127.0.0.1", parsed.port, timeout=5)
+                conn.request("GET", parsed.path, headers={"Origin": "https://evil.example"})
+                res = conn.getresponse()
+                res.read()
+                self.assertEqual(res.status, 200)
+                self.assertIsNone(res.getheader("Access-Control-Allow-Origin"))
+                conn.close()
+
                 # POST -> 405
                 conn = http.client.HTTPConnection("127.0.0.1", parsed.port, timeout=5)
                 conn.request("POST", parsed.path)

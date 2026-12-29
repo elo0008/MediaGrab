@@ -1,6 +1,6 @@
 # MediaGrab
 
-MediaGrab is a Chrome extension for saving images, video and audio on Windows x64.
+MediaGrab is a Chrome and Firefox extension for saving images, video and audio on Windows x64.
 Use the popup for a public link, or hold the backquote key (<kbd>&#96;</kbd>) and
 right-click the media to see the available actions.
 
@@ -34,10 +34,38 @@ right-click the media to see the available actions.
 
 Pin MediaGrab in Chrome, open it and click **Check companion**.
 
+## Set up Firefox
+
+MediaGrab supports **Firefox 140+** (Manifest V3) and shares the same local
+companion (`com.media_grabber.host`, Firefox add-on ID `mediagrab@elo0008.github.io`).
+
+1. Run **MediaGrabSetup.exe** (or `companion/install.ps1` for development).
+   Setup installs the Firefox extension files under
+   `%LOCALAPPDATA%\MediaGrab\Companion\extension-firefox` (plus
+   `MediaGrab-firefox.xpi`) and registers the Firefox native messaging host at
+   `HKCU\Software\Mozilla\NativeMessagingHosts\com.media_grabber.host`.
+2. In the setup guide, switch to **Firefox** and click **Copy about:debugging**.
+   Paste `about:debugging#/runtime/this-firefox` into Firefox's address bar and
+   press **Enter**.
+3. Click **Load Temporary Add-on…** and select `manifest.json` inside
+   `extension-firefox` (or `MediaGrab-firefox.xpi`).
+4. Pin MediaGrab from Firefox's Extensions toolbar button, open it and click
+   **Check companion**.
+
+Standard release builds of Firefox require Mozilla-signed add-ons for permanent
+installation; temporary add-ons loaded through `about:debugging` stay active
+until Firefox restarts. To build the Firefox extension folder and `.xpi` from
+source (for signing on AMO or local loading on Windows, Linux or macOS), run:
+
+```bash
+python packaging/build_firefox.py
+```
+
 **MediaGrab-source.zip** is for inspecting or building the project. If you
 only want browser-based image and thumbnail downloads, you can extract it
 to a permanent location and load its `media-grabber/extension` folder
-through Chrome’s **Load unpacked** button. Choose **Skip for now** when asked
+through Chrome’s **Load unpacked** button, or run `python packaging/build_firefox.py`
+and load `packaging/output/firefox/manifest.json` in Firefox. Choose **Skip for now** when asked
 about setup.
 
 ## Save media
@@ -127,7 +155,7 @@ before using Windows tar.exe to extract FFmpeg, FFprobe and their notices.
 If the download or verification fails, check the connection and click
 **Retry**. Setup needs internet access again on upgrade.
 
-The local companion receives requests from Chrome via native messaging.
+The local companion receives requests from Chrome or Firefox via native messaging.
 It includes a Python runtime, yt-dlp and Deno. It retrieves public media,
 uses Deno for JavaScript when required, inspects tracks with FFprobe and
 merges or converts them with FFmpeg. The extension also fetches images and
@@ -171,12 +199,13 @@ Pinterest and Facebook are unsupported.
 ## Update or uninstall
 
 Run setup again to update the installed folder. At `chrome://extensions`
-click **Reload** on MediaGrab and refresh open tabs. If you loaded a folder manually,
-update that folder separately.
+(or `about:debugging#/runtime/this-firefox` in Firefox) click **Reload** on
+MediaGrab and refresh open tabs. If you loaded a folder manually, update that
+folder separately.
 
 To uninstall, close active downloads and remove **MediaGrab Companion**
-under Windows **Settings → Apps → Installed apps**. Then open
-`chrome://extensions` and click **Remove** on MediaGrab. Your downloaded
+under Windows **Settings → Apps → Installed apps**. Then remove MediaGrab at
+`chrome://extensions` (Chrome) or `about:addons` (Firefox). Your downloaded
 media stays in its save folder.
 
 ## Help and licensing

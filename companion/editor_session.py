@@ -457,7 +457,7 @@ def start_media_server(serve_path, token, extra_routes=None):
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             origin = self.headers.get("Origin") or ""
-            if origin.startswith("chrome-extension://"):
+            if origin.startswith(("chrome-extension://", "moz-extension://")):
                 self.send_header("Access-Control-Allow-Origin", origin)
                 self.send_header("Vary", "Origin")
             self.end_headers()

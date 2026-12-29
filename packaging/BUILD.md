@@ -12,7 +12,25 @@ The two executable entry points share a frozen Python runtime. The yt-dlp.exe
 entry point runs the official cross-platform yt-dlp release as a zipapp under
 the existing connection and subprocess restrictions. Using the standalone
 upstream Windows executable would bypass those in-process protections.
-The Windows registry points Chrome to host.json next to MediaGrab.exe.
+The Windows registry points Chrome to `host.json` and Firefox to `host-firefox.json`
+next to `MediaGrab.exe`.
+
+## Building the Firefox extension only
+
+To generate just the Firefox MV3 extension folder and `.xpi` archive on Windows,
+Linux or macOS (Python 3 stdlib only), run from the repository root:
+
+```bash
+python packaging/build_firefox.py
+```
+
+This writes `packaging/output/firefox/` and
+`packaging/output/MediaGrab-firefox-<version>.xpi` from `extension/` without
+duplicating source files. You can validate the output with Mozilla's linter:
+
+```bash
+npx addons-linter packaging/output/MediaGrab-firefox-<version>.xpi
+```
 
 Windows setup requires internet access and Windows tar.exe. Test a failed download before releasing.
 

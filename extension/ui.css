@@ -110,14 +110,15 @@ input:focus{background:var(--bg-surface)}
 header,footer{padding:11px 16px;border-bottom:1px solid var(--border-subtle)}
 footer{background:var(--bg-surface-subtle);border:0;border-top:1px solid var(--border-subtle);font-size:11px;color:var(--text-secondary)}
 .card,.mg{border:1px solid var(--border-subtle);background:var(--bg-surface);border-radius:16px;box-shadow:var(--shadow-ext)}
-.popup{width:330px;background:var(--bg-surface)}
+.popup{width:330px;max-width:100vw;background:var(--bg-surface)}
 .popup main{padding:16px;gap:12px}
 .subtle{background:var(--bg-surface-subtle);padding:12px;border-radius:12px}
 #versions{padding:0;list-style:none;line-height:1.8;font-size:12px}
 #status,[role=status]{font-size:12px;overflow-wrap:anywhere}
-progress{width:100%;height:6px;border:0;display:block}
-progress::-webkit-progress-bar{background:var(--bg-surface-hover);border-radius:6px}
+progress{appearance:none;width:100%;height:6px;border:0 solid;border-radius:6px;overflow:clip;background:var(--bg-surface-hover);display:block}
+progress::-webkit-progress-bar{background:transparent}
 progress::-webkit-progress-value{background:var(--accent);border-radius:6px}
+progress::-moz-progress-bar{background:var(--accent);border-radius:6px}
 .page{max-width:560px;margin:6vh auto;padding:16px}
 .page main,.page form{padding:22px;gap:20px}
 .page section+section{border-top:1px solid var(--border-subtle);padding-top:18px}
