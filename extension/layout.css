@@ -81,7 +81,7 @@ input.themed-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 
 .command-row .command{margin:0}
 .copy-btn{flex-shrink:0;display:inline-flex;align-items:center;gap:4px;padding:5px 7px;border-radius:7px;background:var(--bg-surface);border:1px solid var(--border-subtle);color:var(--text-secondary);font-size:10px;font-weight:600}
 .copy-btn:hover{color:var(--text-primary);background:var(--bg-surface-hover)}
-ol.setup-steps{margin:0;padding-left:18px;color:var(--text-secondary);font-size:11px;line-height:1.45}
+ol.setup-steps{margin:0;padding-left:18px;color:var(--text-secondary);font-size:12px;line-height:1.45}
 ol.setup-steps li+li{margin-top:4px}
 #support:is(:hover,:focus-visible) svg{fill:#e11d48;stroke:#e11d48}
 

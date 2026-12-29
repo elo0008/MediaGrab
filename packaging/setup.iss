@@ -21,7 +21,7 @@ Compression=lzma2/fast
 SolidCompression=no
 
 [Messages]
-UninstalledAll=MediaGrab has been uninstalled. Open chrome://extensions and click Remove on MediaGrab to finish removing it from Chrome. Your downloads are unchanged.
+UninstalledAll=MediaGrab has been uninstalled. Remove MediaGrab from chrome://extensions (Chrome) or about:addons (Firefox) to finish removing it from your browser. Your downloads are unchanged.
 
 [Files]
 Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
@@ -40,6 +40,7 @@ Filename: "{app}\SetupGuide.exe"; Parameters: "{code:GuideArguments}"; Flags: no
 
 [Registry]
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.media_grabber.host"; ValueType: string; ValueData: "{app}\host.json"; Flags: uninsdeletekeyifempty uninsdeletevalue
+Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\com.media_grabber.host"; ValueType: string; ValueData: "{app}\host-firefox.json"; Flags: uninsdeletekeyifempty uninsdeletevalue
 
 [UninstallDelete]
 Type: files; Name: "{app}\host.log"

@@ -723,6 +723,24 @@
   const welcomeCheck = document.getElementById("welcome-check");
   const welcomeResult = document.getElementById("welcome-result");
   const welcomeSkip = document.getElementById("welcome-skip");
+  const welcomeBrowserStep = document.getElementById("welcome-browser-step");
+  if (UI.isFirefox && welcomeBrowserStep) {
+    welcomeBrowserStep.replaceChildren(
+      "For a temporary install, open ",
+      UI.el("b", "", "about:debugging#/runtime/this-firefox"),
+      ", click ",
+      UI.el("b", "", "Load Temporary Add-on…"),
+      " and select ",
+      UI.el("b", "", "manifest.json"),
+      " inside the ",
+      UI.el("b", "", "extension-firefox"),
+      " folder (or ",
+      UI.el("b", "", "MediaGrab-firefox.xpi"),
+      "). After an upgrade, click ",
+      UI.el("b", "", "Reload"),
+      "."
+    );
+  }
   welcomeCheck.onclick = async () => {
     if (welcomeCheck.disabled) return;
     welcomeCheck.disabled = true;

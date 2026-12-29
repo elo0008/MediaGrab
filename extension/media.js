@@ -38,7 +38,12 @@ function publicImage(url, job) {
     const chunks = [];
     const abort = () => { port.disconnect(); reject(Error("Cancelled")); };
     job?.controller.signal.addEventListener("abort", abort, {once:true});
-    port.onDisconnect.addListener(() => reject(Error(connectionError(chrome.runtime.lastError))));
+    port.onDisconnect.addListener(p => {
+      const error = typeof portDisconnectError === "function"
+        ? portDisconnectError(p || port)
+        : (p?.error || chrome.runtime.lastError);
+      reject(Error(connectionError(error)));
+    });
     port.onMessage.addListener(async reply => {
       if (reply.chunk) {
         chunks.push(Uint8Array.from(atob(reply.chunk), c => c.charCodeAt(0)));
@@ -178,6 +183,43 @@ function downloadState(id) {
   });
 }
 
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function downloadBlob(blob, filename, job) {
+  const useObjectUrl = typeof URL?.createObjectURL === "function" &&
+    Boolean(chrome.runtime?.getURL?.("").startsWith("moz-extension:"));
+  let url;
+  let revoke = null;
+  if (useObjectUrl) {
+    url = URL.createObjectURL(blob);
+    revoke = () => { try { URL.revokeObjectURL(url); } catch {} };
+  } else {
+    url = await blobToDataUrl(blob);
+  }
+  try {
+    if (job?.controller.signal.aborted) return { error: "Cancelled" };
+    const id = await chrome.downloads.download({
+      url, filename, conflictAction: "uniquify"
+    });
+    if (job) {
+      job.id = id;
+      if (job.controller.signal.aborted) await chrome.downloads.cancel(id);
+    }
+    const result = await downloadState(id);
+    if (result.saved) result.file = { id };
+    return result;
+  } finally {
+    if (revoke) setTimeout(revoke, 1000);
+  }
+}
+
 async function openViewer(type, url, post, audio) {
   const viewer = new URL(chrome.runtime.getURL("viewer.html"));
   const params = new URLSearchParams({ type, url });
@@ -267,31 +309,27 @@ async function handleMedia(message, job) {
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
     image.blob = await canvas.convertToBlob({ type: mime, quality: 0.95 });
-    if (image.blob.type !== mime) return { error: "Chrome cannot encode this format." };
+    if (image.blob.type !== mime) {
+      const label = typeof browserName === "string" ? browserName : "Browser";
+      return { error: `${label} cannot encode this format.` };
+    }
     image.ext = targetFormat;
   }
   // Use the validated bytes so a second network response cannot save an error page.
-  const data = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(image.blob);
-  });
-  if (message.action === "copyImage") return { png: data };
+  if (message.action === "copyImage") {
+    if (typeof globalThis.browser?.clipboard?.setImageData === "function") {
+      await globalThis.browser.clipboard.setImageData(await image.blob.arrayBuffer(), "png");
+      return { copied: true };
+    }
+    return { png: await blobToDataUrl(image.blob) };
+  }
   if (job?.controller.signal.aborted) return { error: "Cancelled" };
   const rawFolder = (await chrome.storage?.local.get({ folder: "" }))?.folder || "";
   const isRelative = rawFolder && !/^[a-zA-Z]:/.test(rawFolder) && !rawFolder.startsWith("/") && !rawFolder.startsWith("\\");
   const folder = isRelative ? rawFolder.replaceAll("\\", "/") : "";
   const filename = (folder ? folder + "/" : "") + imageFilename(message, image);
-  const id = await chrome.downloads.download({
-    url: data, filename, conflictAction: "uniquify"
-  });
-  if (job) {
-    job.id = id;
-    if (job.controller.signal.aborted) await chrome.downloads.cancel(id);
-  }
-  const result = await downloadState(id);
-  if (job && result.saved) result.file = { id };
+  const result = await downloadBlob(image.blob, filename, job);
+  if (!job && result.saved) delete result.file;
   return result;
 }
 
@@ -409,26 +447,15 @@ async function downloadAllBrowser(message, job) {
   }
   const zipBytes = buildZip(entries);
   const zipBlob = new Blob([zipBytes], { type: "application/zip" });
-  const data = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(zipBlob);
-  });
   if (job?.controller.signal.aborted) return { error: "Cancelled" };
   const rawFolder = (await chrome.storage?.local.get({ folder: "" }))?.folder || "";
   const isRelative = rawFolder && !/^[a-zA-Z]:/.test(rawFolder) && !rawFolder.startsWith("/") && !rawFolder.startsWith("\\");
   const folder = isRelative ? rawFolder.replaceAll("\\", "/") : "";
   const destStem = missing.length ? `${safeStem} (${entries.length} of ${items.length})` : safeStem;
   const filename = (folder ? folder + "/" : "") + destStem + ".zip";
-  const id = await chrome.downloads.download({ url: data, filename, conflictAction: "uniquify" });
-  if (job) {
-    job.id = id;
-    if (job.controller.signal.aborted) await chrome.downloads.cancel(id);
-  }
-  const result = await downloadState(id);
+  const result = await downloadBlob(zipBlob, filename, job);
   if (result.saved) {
-    return { saved: true, file: { id }, included: entries.length, total: items.length, missing, skippedVideos };
+    return { saved: true, file: result.file, included: entries.length, total: items.length, missing, skippedVideos };
   }
   return result;
 }

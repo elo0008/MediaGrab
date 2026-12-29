@@ -1,6 +1,24 @@
 const skip = document.querySelector("#skip");
 const check = document.querySelector("#check");
 const result = document.querySelector("#result");
+const browserStep = document.querySelector("#welcome-browser-step");
+if (UI.isFirefox && browserStep) {
+  browserStep.replaceChildren(
+    "For a temporary install, open ",
+    UI.el("b", "", "about:debugging#/runtime/this-firefox"),
+    ", click ",
+    UI.el("b", "", "Load Temporary Add-on…"),
+    " and select ",
+    UI.el("b", "", "manifest.json"),
+    " inside the ",
+    UI.el("b", "", "extension-firefox"),
+    " folder (or ",
+    UI.el("b", "", "MediaGrab-firefox.xpi"),
+    "). After an upgrade, click ",
+    UI.el("b", "", "Reload"),
+    "."
+  );
+}
 skip.onclick = () => chrome.tabs.getCurrent().then(tab => chrome.tabs.remove(tab.id));
 check.onclick = async () => {
   check.disabled = true;

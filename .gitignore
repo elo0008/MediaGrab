@@ -1,5 +1,6 @@
 companion/host.log
 companion/com.media_grabber.host.json
+companion/com.media_grabber.host.firefox.json
 __pycache__/
 packaging/.build/
 packaging/output/
@@ -8,4 +9,5 @@ packaging/output/
 *.log
 *.exe
 *.zip
+*.xpi
 *.pyc

@@ -10,6 +10,8 @@ import subprocess
 import sys
 import zipfile
 
+import build_firefox
+
 HERE = Path(__file__).resolve().parent
 os.chdir(HERE)
 CACHE = HERE / ".build"
@@ -91,6 +93,15 @@ def bundle():
         "allowed_origins": ["chrome-extension://fiobiginnlmmgbnijjdimhnocnhmehff/"],
     }
     (APP / "host.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    firefox_host_manifest = build_firefox.build_firefox_host_manifest("MediaGrab.exe")
+    (APP / "host-firefox.json").write_text(json.dumps(firefox_host_manifest, indent=2), encoding="utf-8")
+    firefox_manifest = build_firefox.stage_firefox_extension(
+        HERE.parent / "extension", APP / "extension-firefox")
+    xpi_in_app = build_firefox.package_firefox_xpi(
+        APP / "extension-firefox", APP / "MediaGrab-firefox.xpi")
+    output_dir = HERE / "output"
+    output_dir.mkdir(exist_ok=True)
+    shutil.copyfile(xpi_in_app, output_dir / f"MediaGrab-firefox-{firefox_manifest['version']}.xpi")
     licenses = APP / "licenses"
     licenses.mkdir(exist_ok=True)
     for path in CACHE.glob("*-LICENSE.txt"):
