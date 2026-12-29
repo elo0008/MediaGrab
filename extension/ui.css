@@ -110,7 +110,7 @@ input:focus{background:var(--bg-surface)}
 header,footer{padding:11px 16px;border-bottom:1px solid var(--border-subtle)}
 footer{background:var(--bg-surface-subtle);border:0;border-top:1px solid var(--border-subtle);font-size:11px;color:var(--text-secondary)}
 .card,.mg{border:1px solid var(--border-subtle);background:var(--bg-surface);border-radius:16px;box-shadow:var(--shadow-ext)}
-.popup{width:330px;background:var(--bg-surface)}
+.popup{width:330px;max-width:100vw;background:var(--bg-surface)}
 .popup main{padding:16px;gap:12px}
 .subtle{background:var(--bg-surface-subtle);padding:12px;border-radius:12px}
 #versions{padding:0;list-style:none;line-height:1.8;font-size:12px}

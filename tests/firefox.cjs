@@ -73,6 +73,13 @@ function testManifestAndPackaging() {
         `${relFile} must include Firefox Mozilla\\NativeMessagingHosts registry path`
       );
     }
+
+    // Popup CSS must clamp to 100vw so Firefox's ~320px Extensions menu panel never clips the right edge.
+    const layoutCss = fs.readFileSync(path.join(EXT_DIR, "layout.css"), "utf8");
+    assert.ok(
+      /body\.popup\{[^}]*max-width:100vw/.test(layoutCss),
+      "body.popup must include max-width:100vw for narrow Firefox overflow panels"
+    );
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
