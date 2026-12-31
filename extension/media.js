@@ -178,6 +178,40 @@ function downloadState(id) {
   });
 }
 
+function isFirefoxEnv() {
+  return Boolean(chrome.runtime?.getURL?.("").startsWith("moz-extension:"));
+}
+
+function blobToDataUrl(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function downloadBlob(blob, filename, job) {
+  const useObjectUrl = isFirefoxEnv() && typeof URL?.createObjectURL === "function";
+  const url = useObjectUrl ? URL.createObjectURL(blob) : await blobToDataUrl(blob);
+  const revoke = useObjectUrl ? () => { try { URL.revokeObjectURL(url); } catch {} } : null;
+  try {
+    if (job?.controller.signal.aborted) return { error: "Cancelled" };
+    const id = await chrome.downloads.download({
+      url, filename, conflictAction: "uniquify"
+    });
+    if (job) {
+      job.id = id;
+      if (job.controller.signal.aborted) await chrome.downloads.cancel(id);
+    }
+    const result = await downloadState(id);
+    if (result.saved) result.file = { id };
+    return result;
+  } finally {
+    if (revoke) setTimeout(revoke, 1000);
+  }
+}
+
 async function openViewer(type, url, post, audio) {
   const viewer = new URL(chrome.runtime.getURL("viewer.html"));
   const params = new URLSearchParams({ type, url });
@@ -267,31 +301,30 @@ async function handleMedia(message, job) {
     context.drawImage(bitmap, 0, 0);
     bitmap.close();
     image.blob = await canvas.convertToBlob({ type: mime, quality: 0.95 });
-    if (image.blob.type !== mime) return { error: "Chrome cannot encode this format." };
+    if (image.blob.type !== mime) {
+      return { error: (isFirefoxEnv() ? "Firefox" : "Chrome") + " cannot encode this format." };
+    }
     image.ext = targetFormat;
   }
   // Use the validated bytes so a second network response cannot save an error page.
-  const data = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(image.blob);
-  });
-  if (message.action === "copyImage") return { png: data };
+  if (message.action === "copyImage") {
+    if (isFirefoxEnv() && typeof globalThis.browser?.clipboard?.setImageData === "function") {
+      try {
+        await globalThis.browser.clipboard.setImageData(await image.blob.arrayBuffer(), "png");
+        return { copied: true };
+      } catch (err) {
+        return { error: err?.message || "Firefox could not copy this image." };
+      }
+    }
+    return { png: await blobToDataUrl(image.blob) };
+  }
   if (job?.controller.signal.aborted) return { error: "Cancelled" };
   const rawFolder = (await chrome.storage?.local.get({ folder: "" }))?.folder || "";
   const isRelative = rawFolder && !/^[a-zA-Z]:/.test(rawFolder) && !rawFolder.startsWith("/") && !rawFolder.startsWith("\\");
   const folder = isRelative ? rawFolder.replaceAll("\\", "/") : "";
   const filename = (folder ? folder + "/" : "") + imageFilename(message, image);
-  const id = await chrome.downloads.download({
-    url: data, filename, conflictAction: "uniquify"
-  });
-  if (job) {
-    job.id = id;
-    if (job.controller.signal.aborted) await chrome.downloads.cancel(id);
-  }
-  const result = await downloadState(id);
-  if (job && result.saved) result.file = { id };
+  const result = await downloadBlob(image.blob, filename, job);
+  if (!job && result.saved) delete result.file;
   return result;
 }
 
@@ -409,26 +442,15 @@ async function downloadAllBrowser(message, job) {
   }
   const zipBytes = buildZip(entries);
   const zipBlob = new Blob([zipBytes], { type: "application/zip" });
-  const data = await new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(reader.error);
-    reader.readAsDataURL(zipBlob);
-  });
   if (job?.controller.signal.aborted) return { error: "Cancelled" };
   const rawFolder = (await chrome.storage?.local.get({ folder: "" }))?.folder || "";
   const isRelative = rawFolder && !/^[a-zA-Z]:/.test(rawFolder) && !rawFolder.startsWith("/") && !rawFolder.startsWith("\\");
   const folder = isRelative ? rawFolder.replaceAll("\\", "/") : "";
   const destStem = missing.length ? `${safeStem} (${entries.length} of ${items.length})` : safeStem;
   const filename = (folder ? folder + "/" : "") + destStem + ".zip";
-  const id = await chrome.downloads.download({ url: data, filename, conflictAction: "uniquify" });
-  if (job) {
-    job.id = id;
-    if (job.controller.signal.aborted) await chrome.downloads.cancel(id);
-  }
-  const result = await downloadState(id);
+  const result = await downloadBlob(zipBlob, filename, job);
   if (result.saved) {
-    return { saved: true, file: { id }, included: entries.length, total: items.length, missing, skippedVideos };
+    return { saved: true, file: result.file, included: entries.length, total: items.length, missing, skippedVideos };
   }
   return result;
 }

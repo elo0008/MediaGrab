@@ -3,7 +3,7 @@
 [Setup]
 AppId=MediaGrab.Companion
 AppName=MediaGrab Companion
-AppVersion=1.3.1
+AppVersion=1.4.0
 DefaultDirName={localappdata}\MediaGrab\Companion
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -21,7 +21,7 @@ Compression=lzma2/fast
 SolidCompression=no
 
 [Messages]
-UninstalledAll=MediaGrab has been uninstalled. Open chrome://extensions and click Remove on MediaGrab to finish removing it from Chrome. Your downloads are unchanged.
+UninstalledAll=MediaGrab has been uninstalled. Remove MediaGrab from chrome://extensions (Chrome) or about:addons (Firefox) to finish removing it from your browser. Your downloads are unchanged.
 
 [Files]
 Source: "..\extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs
@@ -40,6 +40,7 @@ Filename: "{app}\SetupGuide.exe"; Parameters: "{code:GuideArguments}"; Flags: no
 
 [Registry]
 Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.media_grabber.host"; ValueType: string; ValueData: "{app}\host.json"; Flags: uninsdeletekeyifempty uninsdeletevalue
+Root: HKCU; Subkey: "Software\Mozilla\NativeMessagingHosts\com.media_grabber.host"; ValueType: string; ValueData: "{app}\host-firefox.json"; Flags: uninsdeletekeyifempty uninsdeletevalue
 
 [UninstallDelete]
 Type: files; Name: "{app}\host.log"
@@ -62,6 +63,16 @@ begin
   DownloadPage := CreateDownloadPage('Getting FFmpeg and FFprobe',
     'Downloading the 9.1 essentials ZIP from Gyan on GitHub (114 MiB) and checking its SHA-256.', nil);
   DownloadPage.ShowBaseNameInsteadOfUrl := True;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RegDeleteValue(HKEY_CURRENT_USER, 'Software\MediaGrab\SetupGuide', 'Theme');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, 'Software\MediaGrab\SetupGuide');
+    RegDeleteKeyIfEmpty(HKEY_CURRENT_USER, 'Software\MediaGrab');
+  end;
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;

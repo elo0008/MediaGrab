@@ -34,7 +34,12 @@ const UI = (() => {
     return bar;
   }
   const system = matchMedia("(prefers-color-scheme:dark)");
-  const page = location.protocol === "chrome-extension:" || location.protocol === "file:";
+  const isFirefox = location.protocol === "moz-extension:" ||
+    Boolean(globalThis.chrome?.runtime?.getURL?.("").startsWith("moz-extension:"));
+  const browserName = isFirefox ? "Firefox" : "Chrome";
+  const page = location.protocol === "chrome-extension:" ||
+    location.protocol === "moz-extension:" ||
+    location.protocol === "file:";
   const targets = new Set();
   let theme = "system";
   function apply() {
@@ -49,8 +54,10 @@ const UI = (() => {
     if (area === "local" && changes.theme) { theme = changes.theme.newValue || "system"; apply(); }
   });
   chrome.storage?.local?.get("theme").then(s => { theme = s?.theme || "system"; apply(); });
-  const sheet = new CSSStyleSheet();
-  const queueSheet = new CSSStyleSheet();
+  const sheet = isFirefox ? null : new CSSStyleSheet();
+  const queueSheet = isFirefox ? null : new CSSStyleSheet();
+  let uiCssText = "";
+  let queueCssText = "";
   function singleKeyName(code = "Backquote") {
     const keys = {Backquote:"\x60", Minus:"-", Equal:"=", BracketLeft:"[", BracketRight:"]",
       Backslash:"\\", Semicolon:";", Quote:"'", Comma:",", Period:".", Slash:"/", Space:"Space"};
@@ -105,6 +112,7 @@ const UI = (() => {
       if (area === "local" && changes.hotkey) gesture(changes.hotkey.newValue);
     });
     targets.add(document.documentElement);
+    document.querySelectorAll("[data-browser-name]").forEach(n => n.textContent = browserName);
     document.querySelectorAll("[data-icon]").forEach(n => n.prepend(icon(n.dataset.icon)));
     document.querySelectorAll("[data-mode]").forEach(b => b.onclick = () => {
       theme = b.dataset.mode;
@@ -114,10 +122,24 @@ const UI = (() => {
     apply();
   } else {
     const asset = path => chrome.runtime.getURL(path);
-    const font = new FontFace("MediaGrabInter", "url(" + asset("InterVariable.woff2") + ")", {weight:"100 900"});
-    document.fonts.add(font);
-    fetch(asset("ui.css")).then(r => r.text()).then(css => sheet.replaceSync(css));
-    fetch(asset("queue.css")).then(r => r.text()).then(css => queueSheet.replaceSync(css));
+    if (isFirefox) {
+      fetch(asset("InterVariable.woff2"))
+        .then(r => r.arrayBuffer())
+        .then(buf => {
+          const font = new FontFace("MediaGrabInter", buf, {weight:"100 900"});
+          return font.load().then(() => document.fonts.add(font));
+        })
+        .catch(() => {});
+      fetch(asset("ui.css")).then(r => r.text()).then(css => {
+        uiCssText = css.replace(/url\(InterVariable\.woff2\)/g, "url(" + asset("InterVariable.woff2") + ")");
+      }).catch(() => {});
+      fetch(asset("queue.css")).then(r => r.text()).then(css => { queueCssText = css; }).catch(() => {});
+    } else {
+      const font = new FontFace("MediaGrabInter", "url(" + asset("InterVariable.woff2") + ")", {weight:"100 900"});
+      document.fonts.add(font);
+      fetch(asset("ui.css")).then(r => r.text()).then(css => sheet.replaceSync(css));
+      fetch(asset("queue.css")).then(r => r.text()).then(css => queueSheet.replaceSync(css));
+    }
   }
   function surface(cls, withQueue = false) {
     const host = el("div");
@@ -132,6 +154,30 @@ const UI = (() => {
         qStyles.rel = "stylesheet";
         qStyles.href = "queue.css";
         root.append(qStyles);
+      }
+    } else if (isFirefox) {
+      const asset = path => chrome.runtime.getURL(path);
+      if (uiCssText) {
+        const s = el("style");
+        s.textContent = uiCssText;
+        root.append(s);
+      } else {
+        const l = el("link");
+        l.rel = "stylesheet";
+        l.href = asset("ui.css");
+        root.append(l);
+      }
+      if (withQueue) {
+        if (queueCssText) {
+          const qs = el("style");
+          qs.textContent = queueCssText;
+          root.append(qs);
+        } else {
+          const ql = el("link");
+          ql.rel = "stylesheet";
+          ql.href = asset("queue.css");
+          root.append(ql);
+        }
       }
     } else root.adoptedStyleSheets = withQueue ? [sheet, queueSheet] : [sheet];
     const box = el("div", "mg " + cls);
@@ -155,5 +201,5 @@ const UI = (() => {
     if (!m) return false;
     return TRIMMABLE_EXTS.has(m[1].toLowerCase());
   }
-  return {el, button, icon, progress, surface, hotkeyName, parseHotkey, canTrimFile};
+  return {el, button, icon, progress, surface, hotkeyName, parseHotkey, canTrimFile, isFirefox, browserName};
 })();

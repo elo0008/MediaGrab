@@ -687,7 +687,7 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       if (frame) return perform(frame, false);
       show("No readable frame. Try again on the current video.");
     } catch {
-      show("Chrome could not capture this video frame.");
+      show((UI.browserName || "Chrome") + " could not capture this video frame.");
     }
   }
 
@@ -728,21 +728,34 @@ function installMediaMenu(resolveMedia, onHeldChange) {
   async function copy(media, kind) {
     try {
       if (kind === "image") {
-        // Start the clipboard operation while the menu click still has user activation.
-        const png = chrome.runtime.sendMessage({ ...media, action:"copyImage" }).then(reply => {
-          if (!reply.png) throw new Error(reply.error);
-          const bytes = Uint8Array.from(atob(reply.png.split(",")[1]), c => c.charCodeAt(0));
-          return new Blob([bytes], {type:"image/png"});
-        });
-        await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);
+        if (globalThis.chrome?.runtime?.getURL?.("").startsWith("moz-extension:")) {
+          const reply = await chrome.runtime.sendMessage({ ...media, action: "copyImage" });
+          if (reply?.error) throw new Error(reply.error);
+          if (!reply?.copied) {
+            if (!reply?.png) throw new Error("Could not copy image.");
+            const bytes = Uint8Array.from(atob(reply.png.split(",")[1]), c => c.charCodeAt(0));
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": new Blob([bytes], { type: "image/png" }) })]);
+          }
+        } else {
+          // Start the clipboard operation while the menu click still has user activation.
+          const png = chrome.runtime.sendMessage({ ...media, action:"copyImage" }).then(reply => {
+            if (!reply.png) throw new Error(reply.error);
+            const bytes = Uint8Array.from(atob(reply.png.split(",")[1]), c => c.charCodeAt(0));
+            return new Blob([bytes], {type:"image/png"});
+          });
+          await navigator.clipboard.write([new ClipboardItem({"image/png":png})]);
+        }
       } else {
         const url = new URL(media.url);
         if (kind === "time") url.searchParams.set("t", media.timestamp + "s");
         await navigator.clipboard.writeText(url.href);
       }
       if (!pending) show(kind === "image" ? "Image copied" : "URL copied");
-    } catch {
-      if (!pending) show("Could not copy to the clipboard.");
+    } catch (err) {
+      if (!pending) {
+        const isFf = globalThis.chrome?.runtime?.getURL?.("").startsWith("moz-extension:");
+        show((isFf && err?.message) ? err.message : "Could not copy to the clipboard.");
+      }
     }
   }
 

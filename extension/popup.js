@@ -723,6 +723,16 @@
   const welcomeCheck = document.getElementById("welcome-check");
   const welcomeResult = document.getElementById("welcome-result");
   const welcomeSkip = document.getElementById("welcome-skip");
+  const welcomeBrowserStep = document.getElementById("welcome-browser-step");
+  if (UI.isFirefox && welcomeBrowserStep) {
+    welcomeBrowserStep.replaceChildren(
+      "Install the signed MediaGrab Firefox ",
+      UI.el("b", "", ".xpi"),
+      " from GitHub Releases and approve the install prompt. After an upgrade, install the new signed ",
+      UI.el("b", "", ".xpi"),
+      " and refresh open tabs."
+    );
+  }
   welcomeCheck.onclick = async () => {
     if (welcomeCheck.disabled) return;
     welcomeCheck.disabled = true;
@@ -1077,7 +1087,9 @@
     if (compareVersions(latest, current) !== 1) return;
     const clean = latest.replace(/^v/i, "");
     updateText.textContent = "Update available";
-    updateLink.title = "MediaGrab v" + clean + " is available — open GitHub Releases";
+    updateLink.title = UI.isFirefox
+      ? "MediaGrab v" + clean + " is available — download the signed .xpi from GitHub Releases"
+      : "MediaGrab v" + clean + " is available — open GitHub Releases";
     updateLink.onclick = () => chrome.tabs.create({ url: GITHUB_RELEASES_PAGE_URL });
     updateDismiss.onclick = async () => {
       updateNotice.hidden = true;

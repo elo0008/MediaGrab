@@ -1089,6 +1089,22 @@ input[type="range"]::-webkit-slider-thumb {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
 }
 
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border: 0;
+  border-radius: 9999px;
+  background: rgba(148, 163, 184, 0.35);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 9999px;
+  background: #6366f1;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+}
+
 /* Toolbar */
 .ed-toolbar {
   border-radius: 12px;

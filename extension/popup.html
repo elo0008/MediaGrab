@@ -339,7 +339,7 @@
           <input id="settings-folder-input" type="text" placeholder="Subfolder in Downloads (e.g. MediaGrab)" maxlength="100" class="themed-input flex-1 px-2.5 py-1.5 rounded-lg text-xs font-mono">
           <button id="settings-folder-save" type="button" class="btn-tactile px-2.5 py-1.5 rounded-lg text-xs font-semibold text-white" style="background-color: var(--accent);">Save</button>
         </div>
-        <p id="image-folder-note" class="text-[11px]" style="color:var(--text-secondary)" hidden>Images still save to Chrome’s Downloads folder. The selected folder applies to video and audio.</p>
+        <p id="image-folder-note" class="text-[11px]" style="color:var(--text-secondary)" hidden>Images still save to <span data-browser-name>Chrome</span>’s Downloads folder. The selected folder applies to video and audio.</p>
         <p id="settings-folder-status" class="text-[11px]" style="color: var(--text-muted);" hidden></p>
       </div>
 
@@ -461,12 +461,12 @@
           <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded" style="background-color: var(--bg-surface); color: var(--accent-text);">Optional</span>
         </div>
         <p class="text-[11px] leading-relaxed" style="color: var(--text-secondary);">
-          The companion includes yt-dlp and Deno. Setup downloads and verifies FFmpeg and FFprobe from Gyan’s GitHub release to inspect, merge and convert tracks. Images work in Chrome alone.</p>
+          The companion includes yt-dlp and Deno. Setup downloads and verifies FFmpeg and FFprobe from Gyan’s GitHub release to inspect, merge and convert tracks. Images work in <span data-browser-name>Chrome</span> alone.</p>
         <ol class="setup-steps">
           <li>Run <b>MediaGrabSetup.exe</b> for your Windows account. No admin rights or separate tools are needed.</li>
           <li>SmartScreen may warn because this installer is unsigned. Only continue if you trust the source and verified the file.</li>
           <li>Choose <b>Check companion</b> below.</li>
-          <li>For a new installation, open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and select the folder shown by setup. After an upgrade, click <b>Reload</b>.</li>
+          <li id="welcome-browser-step">For a new installation, open <b>chrome://extensions</b>, turn on <b>Developer mode</b>, click <b>Load unpacked</b> and select the folder shown by setup. After an upgrade, click <b>Reload</b>.</li>
         </ol>
       </div>
 

@@ -1,21 +1,38 @@
 $ErrorActionPreference = 'Stop'
 $name = 'com.media_grabber.host'
-$key = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$name"
-$manifestPath = Join-Path $PSScriptRoot "$name.json"
+$chromeKey = "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$name"
+$firefoxKey = "HKCU:\Software\Mozilla\NativeMessagingHosts\$name"
+$chromeManifestPath = Join-Path $PSScriptRoot "$name.json"
+$firefoxManifestPath = Join-Path $PSScriptRoot "$name.firefox.json"
 $launcher = Join-Path $PSScriptRoot 'run_host.bat'
 Get-Command python.exe -CommandType Application | Out-Null
 Get-Item -LiteralPath $launcher, (Join-Path $PSScriptRoot 'host.py') | Out-Null
 
-$manifest = [ordered]@{
+$chromeManifest = [ordered]@{
     name = $name
     description = 'Media Grabber companion'
     path = $launcher
     type = 'stdio'
     allowed_origins = @('chrome-extension://fiobiginnlmmgbnijjdimhnocnhmehff/')
 }
-[IO.File]::WriteAllText($manifestPath, ($manifest | ConvertTo-Json), [Text.UTF8Encoding]::new($false))
-if (-not (Test-Path -LiteralPath $key)) {
-    New-Item -Path $key -Force | Out-Null
+$firefoxManifest = [ordered]@{
+    name = $name
+    description = 'Media Grabber companion'
+    path = $launcher
+    type = 'stdio'
+    allowed_extensions = @('mediagrab@elo0008.github.io')
 }
-Set-Item -LiteralPath $key -Value $manifestPath
-Write-Host "Registered $manifestPath for this Windows user."
+$utf8NoBom = [Text.UTF8Encoding]::new($false)
+[IO.File]::WriteAllText($chromeManifestPath, ($chromeManifest | ConvertTo-Json), $utf8NoBom)
+[IO.File]::WriteAllText($firefoxManifestPath, ($firefoxManifest | ConvertTo-Json), $utf8NoBom)
+
+foreach ($entry in @(
+    @{ Key = $chromeKey; Path = $chromeManifestPath },
+    @{ Key = $firefoxKey; Path = $firefoxManifestPath }
+)) {
+    if (-not (Test-Path -LiteralPath $entry.Key)) {
+        New-Item -Path $entry.Key -Force | Out-Null
+    }
+    Set-Item -LiteralPath $entry.Key -Value $entry.Path
+}
+Write-Host "Registered $chromeManifestPath (Chrome) and $firefoxManifestPath (Firefox) for this Windows user."

@@ -124,8 +124,11 @@
     if (!Number.isFinite(event.clientX) || !Number.isFinite(event.clientY)) return { handled: false, id: null };
     try {
       document.documentElement.removeAttribute(YTM_ID_ATTR);
+      const isFf = globalThis.chrome?.runtime?.getURL?.("").startsWith("moz-extension:");
       window.dispatchEvent(new CustomEvent("mediagrab-ytm-resolve", {
-        detail: { x: event.clientX, y: event.clientY },
+        detail: isFf
+          ? JSON.stringify({ x: event.clientX, y: event.clientY })
+          : { x: event.clientX, y: event.clientY },
       }));
       const raw = document.documentElement.getAttribute(YTM_ID_ATTR);
       document.documentElement.removeAttribute(YTM_ID_ATTR);

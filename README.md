@@ -1,6 +1,6 @@
 # MediaGrab
 
-MediaGrab is a Chrome extension for saving images, video and audio on Windows x64.
+MediaGrab is a Chrome and Firefox extension for saving images, video and audio on Windows x64.
 Use the popup for a public link, or hold the backquote key (<kbd>&#96;</kbd>) and
 right-click the media to see the available actions.
 
@@ -39,6 +39,33 @@ only want browser-based image and thumbnail downloads, you can extract it
 to a permanent location and load its `media-grabber/extension` folder
 through Chrome’s **Load unpacked** button. Choose **Skip for now** when asked
 about setup.
+
+## Set up Firefox (Windows x64)
+
+MediaGrab supports **Firefox 140+ on Windows x64** (Manifest V3, add-on ID
+`mediagrab@elo0008.github.io`) using the same local companion installed by
+**MediaGrabSetup.exe**.
+
+1. Install **MediaGrabSetup.exe** (verified against `SHA256SUMS.txt`). Setup
+   registers the Firefox native messaging host at
+   `HKCU\Software\Mozilla\NativeMessagingHosts\com.media_grabber.host`.
+2. Install the **signed MediaGrab `.xpi`** from the same
+   [release](https://github.com/elo0008/MediaGrab/releases) in Firefox and
+   approve the install prompt.
+3. Pin MediaGrab from Firefox’s Extensions toolbar button, open it and click
+   **Check companion**.
+
+**About Firefox’s data prompt:** Firefox shows **Browsing activity** and
+**Website content** as required data permissions. This is because MediaGrab
+sends the page/media URL and requested media details (such as format, quality,
+trim range, and item number) to the local companion running on **this PC** over
+native messaging, and the companion contacts the media site to download the
+file. MediaGrab does not send your URLs or media to any MediaGrab server.
+
+**Updates:** Self-hosted signed Firefox add-ons are not auto-updated by AMO.
+When the popup shows **Update available**, download and install the newer
+signed `.xpi` from GitHub Releases (and run the new setup if the companion
+updated), then refresh open tabs.
 
 ## Save media
 
@@ -170,13 +197,14 @@ Pinterest and Facebook are unsupported.
 
 ## Update or uninstall
 
-Run setup again to update the installed folder. At `chrome://extensions`
-click **Reload** on MediaGrab and refresh open tabs. If you loaded a folder manually,
-update that folder separately.
+Run setup again to update the installed folder. In Chrome, go to
+`chrome://extensions`, click **Reload** on MediaGrab and refresh open tabs.
+In Firefox, install the new signed `.xpi` from GitHub Releases and refresh
+open tabs. If you loaded a folder manually, update that folder separately.
 
 To uninstall, close active downloads and remove **MediaGrab Companion**
-under Windows **Settings → Apps → Installed apps**. Then open
-`chrome://extensions` and click **Remove** on MediaGrab. Your downloaded
+under Windows **Settings → Apps → Installed apps**. Then remove MediaGrab at
+`chrome://extensions` (Chrome) or `about:addons` (Firefox). Your downloaded
 media stays in its save folder.
 
 ## Help and licensing

@@ -1,4 +1,4 @@
-# MediaGrab for Chrome on Windows x64
+# MediaGrab for Chrome and Firefox on Windows x64
 
 ## Install with MediaGrabSetup.exe
 
@@ -18,7 +18,23 @@
    **MediaGrab setup guide** in the Windows Start menu.
 
 Pin MediaGrab in Chrome, open it and click **Check companion**.
-The extension ID is `fiobiginnlmmgbnijjdimhnocnhmehff`.
+The Chrome extension ID is `fiobiginnlmmgbnijjdimhnocnhmehff`.
+
+## Set up Firefox (Windows x64)
+
+1. Run **MediaGrabSetup.exe** (verified against `SHA256SUMS.txt`). Setup
+   registers the Firefox native messaging host for your Windows user
+   (`HKCU\Software\Mozilla\NativeMessagingHosts\com.media_grabber.host`).
+2. Download and install the **signed MediaGrab `.xpi`** from the same trusted
+   release in Firefox (140+). Approve the install prompt.
+3. Pin MediaGrab from Firefox’s Extensions menu, open it and click
+   **Check companion**. The Firefox add-on ID is `mediagrab@elo0008.github.io`.
+
+Firefox asks for **Browsing activity** and **Website content** because
+MediaGrab passes the page URL, media URL, and download options (format,
+quality, item number, trim range) to the local companion on **this PC**, which
+contacts the media site to download the file. No browsing or media data is sent
+to a MediaGrab server.
 
 The unsigned installer may trigger Windows SmartScreen. Only continue if you
 trust the source and have checked the file. If unsure, cancel. Do not disable
@@ -38,10 +54,12 @@ Hold your configured hotkey (backquote by default) and right-click supported
 media. Choose a download action. Download only what you have the right to save.
 
 For upgrades, close active downloads and run setup again. It keeps the same
-folder. Click **Reload** on MediaGrab at `chrome://extensions` and refresh tabs.
-If you previously loaded a folder manually, Chrome still uses that directory.
-Update those files in place or load the installed folder instead.
+folder. In Chrome, click **Reload** on MediaGrab at `chrome://extensions` and
+refresh tabs. In Firefox, download and install the newer signed `.xpi` from
+GitHub Releases and refresh tabs. If you previously loaded a folder manually,
+Chrome still uses that directory. Update those files in place or load the
+installed folder instead.
 
 To uninstall, remove **MediaGrab Companion** from Windows Settings → Apps →
-Installed apps. At `chrome://extensions`, click **Remove** on MediaGrab.
-Saved downloads stay in their original folder.
+Installed apps. Remove MediaGrab from `chrome://extensions` (Chrome) or
+`about:addons` (Firefox). Saved downloads stay in their original folder.

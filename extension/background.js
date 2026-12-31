@@ -1,5 +1,14 @@
 const host = "com.media_grabber.host";
-importScripts("config.js", "media.js", "history.js");
+if (typeof importScripts === "function") {
+  importScripts("config.js", "media.js", "history.js");
+}
+const isFirefox = Boolean(chrome.runtime?.getURL?.("").startsWith("moz-extension:"));
+function portDisconnectError(port) {
+  return port?.error || chrome.runtime.lastError || null;
+}
+function isCompanionMissingError(error) {
+  return /not found|not registered|no such native application/i.test(error?.message || "");
+}
 
 function openSetup() {
   return chrome.tabs.create({ url: chrome.runtime.getURL("welcome.html") });
@@ -65,11 +74,13 @@ function stopProbe() {
 }
 
 function connectionError(error) {
-  if (/not found|not registered/i.test(error?.message)) {
+  if (isCompanionMissingError(error)) {
     companionState(true);
     return "The companion is not installed. Run MediaGrabSetup.exe, then check again.";
   }
-  return "Chrome lost contact with the companion. Check the companion and try again.";
+  return isFirefox
+    ? "Firefox lost contact with the companion. Check the companion and try again."
+    : "Chrome lost contact with the companion. Check the companion and try again.";
 }
 
 // ---------------------------------------------------------------------------
@@ -296,7 +307,9 @@ function ensureHydrated() {
         if (rec.status === "active") {
           // The native port / AbortController died when the service worker restarted.
           rec.status = "interrupted";
-          rec.error = "Interrupted when Chrome or the worker restarted. Use Retry to start again.";
+          rec.error = isFirefox
+            ? "Interrupted when Firefox or the background script restarted. Use Retry to start again."
+            : "Interrupted when Chrome or the worker restarted. Use Retry to start again.";
           rec.progress = "Interrupted";
           rec.updatedAt = Date.now();
         } else if (rec.status === "queued") {
@@ -460,8 +473,8 @@ async function launchCompanionDownload(job) {
       }
     };
 
-    port.onDisconnect.addListener(() => {
-      const error = chrome.runtime.lastError;
+    port.onDisconnect.addListener(p => {
+      const error = isFirefox ? portDisconnectError(p || port) : chrome.runtime.lastError;
       finish({ error: connectionError(error) });
     });
     port.onMessage.addListener(reply => {
@@ -517,7 +530,11 @@ function launchImageDownload(job) {
     return;
   }
   handleMedia(job.request, imageCtx)
-    .catch(() => ({ error: "Chrome could not save this image." }))
+    .catch(err => ({
+      error: isFirefox
+        ? (err?.message || "Firefox could not save this image.")
+        : "Chrome could not save this image."
+    }))
     .then(async reply => {
       if ((controller.signal.aborted || h.cancelRequested) && !reply?.saved) {
         reply = { error: "Cancelled" };
@@ -527,7 +544,7 @@ function launchImageDownload(job) {
         if (autoOpen) chrome.downloads.show(reply.file.id).catch(() => {});
         finalizeJob(job, { status: "completed", file: reply.file, progress: "Saved" }, { ...reply, id: job.id });
       } else {
-        const err = reply?.error || "Chrome could not save this image.";
+        const err = reply?.error || (isFirefox ? "Firefox could not save this image." : "Chrome could not save this image.");
         const st = /cancelled/i.test(err) ? "cancelled" : "failed";
         finalizeJob(job, { status: st, error: err, progress: err }, { error: err, id: job.id });
       }
@@ -640,9 +657,9 @@ function launchDownloadAll(job) {
     try {
       port = chrome.runtime.connectNative(host);
       h.port = port;
-      port.onDisconnect.addListener(() => {
-        const error = chrome.runtime.lastError;
-        if (/not found|not registered/i.test(error?.message)) {
+      port.onDisconnect.addListener(p => {
+        const error = isFirefox ? portDisconnectError(p || port) : chrome.runtime.lastError;
+        if (isCompanionMissingError(error)) {
           companionState(true);
           h.port = null;
           fellBack = true;
@@ -766,13 +783,13 @@ chrome.runtime.onConnect.addListener(port => {
           }
           safePost(reply);
         });
-        nativePort.onDisconnect.addListener(() => {
-          const err = chrome.runtime.lastError;
+        nativePort.onDisconnect.addListener(p => {
+          const err = isFirefox ? portDisconnectError(p || nativePort) : chrome.runtime.lastError;
           nativePort = null;
           if (!closed && !gotTerminal && err) {
             safePost({
               event: "error",
-              missing: /not found|not registered/i.test(err.message),
+              missing: isCompanionMissingError(err),
               error: connectionError(err),
             });
           }
@@ -923,9 +940,9 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         port = chrome.runtime.connectNative(host);
         probePort = port;
-        port.onDisconnect.addListener(() => {
-          const error = chrome.runtime.lastError;
-          if (!done) finish({ error: connectionError(error), missing: /not found|not registered/i.test(error?.message) });
+        port.onDisconnect.addListener(p => {
+          const error = isFirefox ? portDisconnectError(p || port) : chrome.runtime.lastError;
+          if (!done) finish({ error: connectionError(error), missing: isCompanionMissingError(error) });
         });
         port.onMessage.addListener(reply => {
           companionState(false);
@@ -1031,6 +1048,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
   if (message?.action === "pickFolder") {
+    if (isFirefox) {
+      chrome.runtime.sendNativeMessage(host, { action: "pickFolder" }).then(
+        reply => sendResponse(reply || {}),
+        error => sendResponse({ error: connectionError(error) })
+      );
+      return true;
+    }
     chrome.runtime.sendNativeMessage(host, { action: "pickFolder" }, reply => {
       const error = chrome.runtime.lastError;
       if (error) sendResponse({ error: connectionError(error) });
@@ -1106,6 +1130,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   if (message?.action !== "ping") return;
 
+  if (isFirefox) {
+    chrome.runtime.sendNativeMessage(host, { action: "ping" }).then(
+      reply => {
+        companionState(false);
+        chrome.storage.local.set({
+          companionCapabilities: Array.isArray(reply?.capabilities) ? reply.capabilities : []
+        }).catch(() => {});
+        sendResponse(reply);
+        if (reply?.updateDue) {
+          chrome.runtime.sendNativeMessage(host, { action: "update" }).catch(() => {});
+        }
+      },
+      error => {
+        sendResponse({ error: connectionError(error), missing: isCompanionMissingError(error) });
+      }
+    );
+    return true;
+  }
   chrome.runtime.sendNativeMessage(host, { action: "ping" }, reply => {
     const error = chrome.runtime.lastError;
     if (!error) {
