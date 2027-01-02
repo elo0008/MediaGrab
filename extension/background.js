@@ -91,7 +91,7 @@ getPlatformOs().then(os => { cachedPlatformOs = os; });
 
 function companionMissingMessage(suffix = "then check again.") {
   return cachedPlatformOs === "linux"
-    ? `The companion is not installed. Run the Linux companion installer (companion/install.sh), ${suffix}`
+    ? `The companion is not installed. Install the MediaGrab .deb package (or run install.sh from the tar.gz), ${suffix}`
     : `The companion is not installed. Run MediaGrabSetup.exe, ${suffix}`;
 }
 
@@ -778,7 +778,7 @@ chrome.runtime.onConnect.addListener(port => {
       if (companionMissing) {
         const os = await getPlatformOs();
         const msg = os === "linux"
-          ? "The companion is not installed. Run the Linux companion installer (companion/install.sh) to use the editor."
+          ? "The companion is not installed. Install the MediaGrab .deb package (or run install.sh from the tar.gz) to use the editor."
           : "The companion is not installed. Run MediaGrabSetup.exe to use the editor.";
         safePost({ event: "error", missing: true, error: msg });
         return;

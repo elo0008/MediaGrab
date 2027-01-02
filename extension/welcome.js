@@ -19,7 +19,7 @@ chrome.runtime.getPlatformInfo?.().then(info => {
   }
   const firstLi = document.querySelector("ol li");
   if (firstLi && firstLi.textContent.includes("MediaGrabSetup.exe")) {
-    firstLi.replaceChildren("Run ", UI.el("b", "", "companion/install.sh"), " for your Linux account. No sudo is required.");
+    firstLi.replaceChildren("Install the MediaGrab ", UI.el("b", "", ".deb"), " package (or run ", UI.el("b", "", "install.sh"), " from the tar.gz).");
   }
 }).catch(() => {});
 skip.onclick = () => chrome.tabs.getCurrent().then(tab => chrome.tabs.remove(tab.id));

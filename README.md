@@ -73,21 +73,31 @@ updated), then refresh open tabs.
 
 Supported browsers: **Chrome** (`.deb`), **Chromium** (`.deb`), and **Firefox** (`.deb` and Snap).
 
-1. Install prerequisites:
+### Option 1: `.deb` package (recommended)
+1. Download **mediagrab_1.6.0_amd64.deb** and **SHA256SUMS.txt** from the same [release](https://github.com/elo0008/MediaGrab/releases), verify the SHA-256, then double-click the `.deb` or run:
+   ```bash
+   sudo apt install ./mediagrab_1.6.0_amd64.deb
+   ```
+2. Follow the **MediaGrab Setup Guide** window (opens automatically on first install, or launch **MediaGrab Setup Guide** from your app menu):
+   - **Chrome / Chromium (`.deb`):** open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `/usr/share/mediagrab/extension`.
+   - **Firefox (`.deb` or Snap):** download the signed `MediaGrab-firefox-1.6.0-signed.xpi` from the same release and install it via `about:addons` → gear icon → **Install Add-on From File**.
+3. Open MediaGrab and click **Check companion**. To uninstall later, run `sudo apt remove mediagrab` (your Downloads folder is unchanged).
+
+### Option 2: Per-user `tar.gz` (no `sudo`)
+1. Install prerequisites (`python3` 3.12+ required):
    ```bash
    sudo apt update && sudo apt install -y python3 curl unzip ffmpeg xdg-utils zenity
    ```
-   *(Python 3.12 or newer is required.)*
-2. Download **MediaGrab-linux-x86_64-1.5.1.tar.gz** and **SHA256SUMS.txt** from the same [release](https://github.com/elo0008/MediaGrab/releases), verify the SHA-256, extract, and run `./install.sh` (no `sudo`):
+2. Download **MediaGrab-linux-x86_64-1.6.0.tar.gz** and **SHA256SUMS.txt**, verify the SHA-256, extract, and run `./install.sh`:
    ```bash
-   tar -xzf MediaGrab-linux-x86_64-1.5.1.tar.gz
-   cd MediaGrab-linux-x86_64-1.5.1
+   tar -xzf MediaGrab-linux-x86_64-1.6.0.tar.gz
+   cd MediaGrab-linux-x86_64-1.6.0
    ./install.sh
    ```
-   `install.sh` installs everything into `~/.local/share/mediagrab` (downloading pinned `yt-dlp` and `Deno` with SHA-256 checks) and registers native messaging for Chrome, Chromium, Firefox, and Firefox Snap. You can delete the extracted folder afterwards.
-3. **Chrome / Chromium (`.deb`):** open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `~/.local/share/mediagrab/extension`.
-4. **Firefox (`.deb` or Snap):** install the signed MediaGrab `.xpi` from the same release and approve the install prompt.
-5. Open MediaGrab and click **Check companion**. To uninstall later, run `~/.local/share/mediagrab/uninstall.sh` (your Downloads folder is unchanged).
+   `install.sh` installs into `~/.local/share/mediagrab` (downloading pinned `yt-dlp` and `Deno` with SHA-256 checks). You can delete the extracted folder afterwards.
+3. Load `~/.local/share/mediagrab/extension` in Chrome/Chromium (`.deb`) or install the signed `.xpi` in Firefox (`.deb` or Snap), then click **Check companion**. To uninstall later, run `~/.local/share/mediagrab/uninstall.sh`.
+
+*(If you switch from `tar.gz` to `.deb`, run `~/.local/share/mediagrab/uninstall.sh` so per-user manifests do not override the system ones.)*
 
 ## Save media
 

@@ -53,10 +53,10 @@
     if (ol) {
       const items = ol.querySelectorAll("li");
       if (items[0]) {
-        items[0].replaceChildren("Run ", UI.el("b", "", "companion/install.sh"), " for your Linux account. No sudo is required.");
+        items[0].replaceChildren("Install the MediaGrab ", UI.el("b", "", ".deb"), " package (or run ", UI.el("b", "", "install.sh"), " from the tar.gz).");
       }
       if (items[1]) {
-        items[1].replaceChildren("Install ", UI.el("b", "", "ffmpeg"), " from your package manager (for example, ", UI.el("b", "", "sudo apt install ffmpeg"), ") if it is not already installed.");
+        items[1].replaceChildren("Choose ", UI.el("b", "", "Check companion"), " below.");
       }
     }
   }
