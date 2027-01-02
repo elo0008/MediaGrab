@@ -1,3 +1,13 @@
+let isLinux = false;
+chrome.runtime.getPlatformInfo?.().then(info => {
+  isLinux = info?.os === "linux";
+  if (isLinux) {
+    const footer = document.querySelector("footer");
+    if (footer && footer.firstChild && footer.firstChild.nodeType === 3) {
+      footer.firstChild.textContent = "Linux companion ";
+    }
+  }
+}).catch(() => {});
 document.querySelector("#setup").onclick = () => chrome.runtime.sendMessage({action:"setup"});
 let selectedKey;
 const key = document.querySelector("#key");
@@ -29,7 +39,9 @@ document.querySelector("form").onsubmit = async event => {
   const path = folder.value.replaceAll("\\", "/");
   if (path && path.split("/").some(part => !part || part.trim() !== part ||
       /[<>:"|?*\x00-\x1f]|[.]$/.test(part) || /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(part))) {
-    notice.textContent = "Enter a relative Windows folder such as Media/Videos.";
+    notice.textContent = isLinux
+      ? "Enter a relative folder such as Media/Videos."
+      : "Enter a relative Windows folder such as Media/Videos.";
     return;
   }
   await chrome.storage.local.set({ hotkey: selectedKey, folder: path });

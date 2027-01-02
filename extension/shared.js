@@ -666,9 +666,15 @@ function installMediaMenu(resolveMedia, onHeldChange) {
       item.style.cssText = "padding:10px 12px;border-radius:12px;border:1px solid var(--border-subtle);background:var(--bg-surface-subtle);opacity:0.6";
       lockedList.append(item);
     }
+    let companionLabel = "Windows";
+    chrome.storage?.local?.get({ platformOs: "win" }).then(s => {
+      const sub = box.querySelector("#mg-companion-sub");
+      if (sub && s?.platformOs === "linux") sub.textContent = "Set up the Linux companion for video and audio tools.";
+    }).catch(() => {});
+    const companionSub = el("small", "", `Set up the ${companionLabel} companion for video and audio tools.`);
+    companionSub.id = "mg-companion-sub";
     box.append(
-      el("div", "row", lockBadge, el("div", "grow", el("h2", "", "Companion Required"),
-        el("small", "", "Set up the Windows companion for video and audio tools."))),
+      el("div", "row", lockBadge, el("div", "grow", el("h2", "", "Companion Required"), companionSub)),
       lockedList,
       control("Setup instructions", () => chrome.runtime.sendMessage({action:"setup"}), "dark full", "arrowRight"),
       control("Check again", async () => {

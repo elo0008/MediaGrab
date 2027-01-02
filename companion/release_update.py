@@ -2,8 +2,11 @@
 import hashlib
 import json
 import logging
-import msvcrt
 import os
+if os.name == "nt":
+    import msvcrt
+else:
+    import fcntl
 import re
 import subprocess
 import time
@@ -41,7 +44,7 @@ def due(root):
 
 
 def probe(root, candidate=False):
-    args = [root / "yt-dlp.exe"]
+    args = [root / ("yt-dlp.exe" if os.name == "nt" else "yt-dlp")]
     if candidate:
         args.append("--mediagrab-candidate")
     return subprocess.run([*args, "--ignore-config", "--no-plugin-dirs", "--version"],
@@ -53,7 +56,10 @@ def update(root):
     if not due(root):
         return
     with (root / "update.lock").open("a+b") as lock:
-        msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        if os.name == "nt":
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         if not due(root):
             return
         (root / "update.check").touch()

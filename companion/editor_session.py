@@ -6,6 +6,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import subprocess
 import tempfile
 import threading
@@ -54,9 +55,20 @@ def _pid_alive(pid):
             ctypes.windll.kernel32.CloseHandle(handle)
     try:
         os.kill(pid, 0)
-        return True
     except OSError:
         return False
+    stat_path = Path(f"/proc/{pid}/stat")
+    if stat_path.is_file():
+        try:
+            text = stat_path.read_text(encoding="utf-8", errors="ignore")
+            rparen = text.rfind(")")
+            if rparen != -1:
+                fields = text[rparen + 2:].split()
+                if fields and fields[0] == "Z":
+                    return False
+        except OSError:
+            pass
+    return True
 
 
 def cleanup_stale_sessions(base_dir=None):
@@ -363,14 +375,23 @@ def export_ranges(host_mod, src, fmt, ranges, meta, out_dir, cancel_event=None, 
         with tempfile.TemporaryFile() as errors, subprocess.Popen(
             cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=errors, encoding="utf-8", errors="replace",
+            start_new_session=(os.name != "nt"),
         ) as proc:
             def stop_tree():
                 if proc.poll() is None:
-                    try:
-                        subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
-                                       stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
-                    except (OSError, subprocess.SubprocessError):
-                        proc.kill()
+                    if os.name == "nt":
+                        try:
+                            subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
+                                           stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
+                        except (OSError, subprocess.SubprocessError):
+                            proc.kill()
+                    else:
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        except OSError:
+                            proc.kill()
 
             finished = threading.Event()
             def monitor():
@@ -810,8 +831,7 @@ def run_edit_session(host_mod, initial_request):
                     except ValueError:
                         pass
                 if any(p.is_relative_to(r) for r in allowed_roots) and p.is_file():
-                    subprocess.run(["explorer.exe", "/select,", str(p)], stdin=subprocess.DEVNULL,
-                                   capture_output=True, timeout=20)
+                    host_mod.show_in_folder(p)
                 continue
             if action == "open":
                 p = Path(str(cmd.get("path") or "")).resolve()
@@ -821,11 +841,8 @@ def run_edit_session(host_mod, initial_request):
                         allowed_roots.append(host_mod.destination(folder))
                     except ValueError:
                         pass
-                if any(p.is_relative_to(r) for r in allowed_roots) and p.is_file() and os.name == "nt":
-                    try:
-                        os.startfile(str(p))
-                    except OSError:
-                        pass
+                if any(p.is_relative_to(r) for r in allowed_roots) and p.is_file():
+                    host_mod.open_file(p)
                 continue
             if action == "export":
                 if not state_holder["ready"]:

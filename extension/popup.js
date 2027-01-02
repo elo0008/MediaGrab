@@ -33,6 +33,38 @@
     }
   }
 
+  let isLinux = false;
+  function applyPlatformText() {
+    if (!isLinux) return;
+    const notice = document.querySelector("#companion-missing-notice p, #home-missing-text");
+    for (const p of document.querySelectorAll("p")) {
+      if (p.textContent.includes("Video and audio downloads need the Windows companion.")) {
+        p.textContent = "Video and audio downloads need the Linux companion. Image tools still work.";
+      }
+      if (p.textContent.includes("The companion includes yt-dlp and Deno. Setup downloads and verifies FFmpeg")) {
+        p.textContent = "The companion uses pinned yt-dlp and Deno binaries plus system FFmpeg to inspect, merge and convert tracks. Images work in " + UI.browserName + " alone.";
+      }
+    }
+    for (const span of document.querySelectorAll("span")) {
+      if (span.textContent.trim() === "Windows companion") span.textContent = "Linux companion";
+      if (span.textContent.trim() === "2. Set up the Windows companion") span.textContent = "2. Set up the Linux companion";
+    }
+    const ol = document.querySelector("#view-welcome .setup-steps");
+    if (ol) {
+      const items = ol.querySelectorAll("li");
+      if (items[0]) {
+        items[0].replaceChildren("Run ", UI.el("b", "", "companion/install.sh"), " for your Linux account. No sudo is required.");
+      }
+      if (items[1]) {
+        items[1].replaceChildren("Install ", UI.el("b", "", "ffmpeg"), " from your package manager (for example, ", UI.el("b", "", "sudo apt install ffmpeg"), ") if it is not already installed.");
+      }
+    }
+  }
+  chrome.runtime.getPlatformInfo?.().then(info => {
+    isLinux = info?.os === "linux";
+    applyPlatformText();
+  }).catch(() => {});
+
   // First-open Welcome check
   chrome.storage.local.get({ welcomeSeen: false, history: [], hotkey: "Backquote" }).then(data => {
     document.getElementById("history-count").textContent = String((data.history || []).length);

@@ -8,6 +8,7 @@ import os
 import platform
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -17,7 +18,8 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
-import winreg
+if os.name == "nt":
+    import winreg
 if __package__:
     from . import editor_session, public_media
 else:
@@ -36,6 +38,8 @@ if FROZEN:
 
 
 def tool(name):
+    if os.name != "nt":
+        name = name.removesuffix(".exe")
     return str(ROOT / name) if FROZEN else name
 
 
@@ -79,6 +83,18 @@ def versions():
 
 
 def downloads_folder():
+    if os.name != "nt":
+        if shutil.which("xdg-user-dir"):
+            try:
+                out = subprocess.run(
+                    ["xdg-user-dir", "DOWNLOAD"],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=5,
+                ).stdout.strip()
+                if out and Path(out).resolve() != Path.home().resolve():
+                    return Path(out)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return Path.home() / "Downloads"
     key = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key) as folders:
@@ -214,15 +230,25 @@ def run_yt(args, timeout):
         return subprocess.CompletedProcess(args, 1, "", "Cancelled")
     with tempfile.TemporaryFile() as errors, subprocess.Popen(
             args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-            stderr=errors, encoding="utf-8", errors="replace") as proc:
+            stderr=errors, encoding="utf-8", errors="replace",
+            start_new_session=(os.name != "nt")) as proc:
         def stop_tree():
             if proc.poll() is None:
-                try:
-                    subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
-                                   stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
-                except (OSError, subprocess.SubprocessError):
-                    logging.exception("Failed to stop download tree")
-                    proc.kill()
+                if os.name == "nt":
+                    try:
+                        subprocess.run(["taskkill.exe", "/PID", str(proc.pid), "/T", "/F"],
+                                       stdin=subprocess.DEVNULL, capture_output=True, timeout=15, check=True)
+                    except (OSError, subprocess.SubprocessError):
+                        logging.exception("Failed to stop download tree")
+                        proc.kill()
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    except OSError:
+                        logging.exception("Failed to stop download process group")
+                        proc.kill()
 
         finished = threading.Event()
 
@@ -377,7 +403,92 @@ def convert(src, fmt, height):
     return out
 
 
+def show_in_folder(path):
+    if os.name == "nt":
+        subprocess.run(["explorer.exe", "/select,", str(path)], stdin=subprocess.DEVNULL,
+                       capture_output=True, timeout=20)
+        return {"shown": True}
+    if shutil.which("dbus-send"):
+        try:
+            res = subprocess.run(
+                ["dbus-send", "--session", "--print-reply",
+                 "--dest=org.freedesktop.FileManager1",
+                 "/org/freedesktop/FileManager1",
+                 "org.freedesktop.FileManager1.ShowItems",
+                 f"array:string:{path.as_uri()}", "string:"],
+                stdin=subprocess.DEVNULL, capture_output=True, timeout=5,
+            )
+            if res.returncode == 0:
+                return {"shown": True}
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if shutil.which("xdg-open"):
+        try:
+            subprocess.Popen(
+                ["xdg-open", str(path.parent)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            return {"shown": True}
+        except OSError:
+            pass
+    return {"error": "Could not open the folder. Install xdg-utils or open it from your file manager."}
+
+
+def open_file(path):
+    if os.name == "nt":
+        try:
+            os.startfile(str(path))
+            return {"opened": True}
+        except OSError as err:
+            return {"error": str(err)}
+    if shutil.which("xdg-open"):
+        try:
+            subprocess.Popen(
+                ["xdg-open", str(path)],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL, start_new_session=True,
+            )
+            return {"opened": True}
+        except OSError as err:
+            return {"error": str(err)}
+    return {"error": "Could not open the file. Install xdg-utils or open it from your file manager."}
+
+
 def pick_folder():
+    if os.name != "nt":
+        title = "Choose MediaGrab download folder"
+        if shutil.which("zenity"):
+            try:
+                result = subprocess.run(
+                    ["zenity", "--file-selection", "--directory", f"--title={title}"],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=120,
+                )
+                if result.returncode == 0:
+                    selected = (result.stdout or "").strip()
+                    return {"folder": selected} if selected else {"cancelled": True}
+                if result.returncode == 1:
+                    return {"cancelled": True}
+            except (OSError, subprocess.SubprocessError):
+                logging.exception("zenity folder picker failed")
+                return {"error": "Could not open the folder picker (zenity)."}
+        if shutil.which("kdialog"):
+            try:
+                result = subprocess.run(
+                    ["kdialog", "--getexistingdirectory", str(downloads_folder()), "--title", title],
+                    stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                    encoding="utf-8", errors="replace", timeout=120,
+                )
+                if result.returncode == 0:
+                    selected = (result.stdout or "").strip()
+                    return {"folder": selected} if selected else {"cancelled": True}
+                if result.returncode == 1:
+                    return {"cancelled": True}
+            except (OSError, subprocess.SubprocessError):
+                logging.exception("kdialog folder picker failed")
+                return {"error": "Could not open the folder picker (kdialog)."}
+        return {"error": "No folder picker found. Install zenity or kdialog to browse for a folder."}
     script = (
         "Add-Type -AssemblyName System.Windows.Forms; "
         "$d = New-Object System.Windows.Forms.FolderBrowserDialog; "
@@ -399,6 +510,10 @@ def pick_folder():
         return {"error": "Could not open the Windows folder picker."}
 
 
+def _is_reserved_name(name):
+    return os.name == "nt" and os.path.isreserved(name)
+
+
 def destination(subfolder):
     base = downloads_folder().resolve()
     if not subfolder:
@@ -412,7 +527,7 @@ def destination(subfolder):
         return candidate.resolve()
     for part in subfolder.replace("\\", "/").split("/"):
         if (not part or part.strip() != part or part.endswith(".") or
-                re.search(r'[<>:"\\|?*\x00-\x1f]', part) or os.path.isreserved(part)):
+                re.search(r'[<>:"\\|?*\x00-\x1f]', part) or _is_reserved_name(part)):
             raise ValueError("Invalid download folder.")
     target = (base / subfolder).resolve()
     if not target.is_relative_to(base):
@@ -447,7 +562,7 @@ def download_reason(detail):
 def safe_zip_stem(name):
     stem = re.sub(r'[<>:"/\\|?*\x00-\x1f]', " ", str(name or "MediaGrab_post"))
     stem = re.sub(r"\s+", " ", stem).strip().lstrip(". ")[:80].rstrip(". ")
-    if not stem or os.path.isreserved(stem):
+    if not stem or _is_reserved_name(stem):
         stem = "MediaGrab_post"
     return stem
 
@@ -1023,9 +1138,7 @@ def main():
             except ValueError:
                 pass
         if any(path.is_relative_to(root) for root in allowed_roots) and path.is_file():
-            subprocess.run(["explorer.exe", "/select,", str(path)], stdin=subprocess.DEVNULL,
-                           capture_output=True, timeout=20)
-            reply = {"shown": True}
+            reply = show_in_folder(path)
         else:
             reply = {"error": "File no longer in download folder."}
     elif isinstance(request, dict) and request.get("action") == "resolveInstagram":

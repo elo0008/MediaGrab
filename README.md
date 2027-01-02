@@ -1,6 +1,6 @@
 # MediaGrab
 
-MediaGrab is a Chrome and Firefox extension for saving images, video and audio on Windows x64.
+MediaGrab is a Chrome and Firefox extension for saving images, video and audio on Windows x64 and Linux x86_64 (Beta).
 Use the popup for a public link, or hold the backquote key (<kbd>&#96;</kbd>) and
 right-click the media to see the available actions.
 
@@ -66,6 +66,28 @@ file. MediaGrab does not send your URLs or media to any MediaGrab server.
 When the popup shows **Update available**, download and install the newer
 signed `.xpi` from GitHub Releases (and run the new setup if the companion
 updated), then refresh open tabs.
+
+## Set up Linux (x86_64, Beta)
+
+> **Beta status:** Linux support (`x86_64`) has been tested only in an **Ubuntu 26.04 LTS VirtualBox VM**. **Ubuntu 24.04 LTS** and **real hardware** are currently untested. **Flatpak browsers** and **Snap Chromium** are unsupported. Please report any issues on [GitHub Issues](https://github.com/elo0008/MediaGrab/issues).
+
+Supported browsers: **Chrome** (`.deb`), **Chromium** (`.deb`), and **Firefox** (`.deb` and Snap).
+
+1. Install prerequisites:
+   ```bash
+   sudo apt update && sudo apt install -y python3 curl unzip ffmpeg xdg-utils zenity
+   ```
+   *(Python 3.12 or newer is required.)*
+2. Download **MediaGrab-linux-x86_64-1.5.0.tar.gz** and **SHA256SUMS.txt** from the same [release](https://github.com/elo0008/MediaGrab/releases), verify the SHA-256, extract, and run `./install.sh` (no `sudo`):
+   ```bash
+   tar -xzf MediaGrab-linux-x86_64-1.5.0.tar.gz
+   cd MediaGrab-linux-x86_64-1.5.0
+   ./install.sh
+   ```
+   `install.sh` installs everything into `~/.local/share/mediagrab` (downloading pinned `yt-dlp` and `Deno` with SHA-256 checks) and registers native messaging for Chrome, Chromium, Firefox, and Firefox Snap. You can delete the extracted folder afterwards.
+3. **Chrome / Chromium (`.deb`):** open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `~/.local/share/mediagrab/extension`.
+4. **Firefox (`.deb` or Snap):** install the signed MediaGrab `.xpi` from the same release and approve the install prompt.
+5. Open MediaGrab and click **Check companion**. To uninstall later, run `~/.local/share/mediagrab/uninstall.sh` (your Downloads folder is unchanged).
 
 ## Save media
 

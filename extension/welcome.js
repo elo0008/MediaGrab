@@ -11,6 +11,17 @@ if (UI.isFirefox && browserStep) {
     " and refresh open tabs."
   );
 }
+chrome.runtime.getPlatformInfo?.().then(info => {
+  if (info?.os !== "linux") return;
+  const h2 = document.querySelector("h2");
+  if (h2 && h2.textContent.includes("Windows companion")) {
+    h2.textContent = "2. Set up the optional Linux companion";
+  }
+  const firstLi = document.querySelector("ol li");
+  if (firstLi && firstLi.textContent.includes("MediaGrabSetup.exe")) {
+    firstLi.replaceChildren("Run ", UI.el("b", "", "companion/install.sh"), " for your Linux account. No sudo is required.");
+  }
+}).catch(() => {});
 skip.onclick = () => chrome.tabs.getCurrent().then(tab => chrome.tabs.remove(tab.id));
 check.onclick = async () => {
   check.disabled = true;

@@ -73,10 +73,32 @@ function stopProbe() {
   try { p.disconnect(); } catch {}
 }
 
+let platformOsPromise = null;
+function getPlatformOs() {
+  if (!platformOsPromise) {
+    platformOsPromise = (chrome.runtime.getPlatformInfo?.() || Promise.resolve({ os: "win" }))
+      .then(info => {
+        const os = info?.os || "win";
+        chrome.storage.local.set({ platformOs: os }).catch(() => {});
+        return os;
+      })
+      .catch(() => "win");
+  }
+  return platformOsPromise;
+}
+let cachedPlatformOs = "win";
+getPlatformOs().then(os => { cachedPlatformOs = os; });
+
+function companionMissingMessage(suffix = "then check again.") {
+  return cachedPlatformOs === "linux"
+    ? `The companion is not installed. Run the Linux companion installer (companion/install.sh), ${suffix}`
+    : `The companion is not installed. Run MediaGrabSetup.exe, ${suffix}`;
+}
+
 function connectionError(error) {
   if (isCompanionMissingError(error)) {
     companionState(true);
-    return "The companion is not installed. Run MediaGrabSetup.exe, then check again.";
+    return companionMissingMessage("then check again.");
   }
   return isFirefox
     ? "Firefox lost contact with the companion. Check the companion and try again."
@@ -754,7 +776,11 @@ chrome.runtime.onConnect.addListener(port => {
         folder: "",
       });
       if (companionMissing) {
-        safePost({ event: "error", missing: true, error: "The companion is not installed. Run MediaGrabSetup.exe to use the editor." });
+        const os = await getPlatformOs();
+        const msg = os === "linux"
+          ? "The companion is not installed. Run the Linux companion installer (companion/install.sh) to use the editor."
+          : "The companion is not installed. Run MediaGrabSetup.exe to use the editor.";
+        safePost({ event: "error", missing: true, error: msg });
         return;
       }
       if (Array.isArray(companionCapabilities) && !companionCapabilities.includes("editor")) {
