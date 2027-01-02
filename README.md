@@ -78,10 +78,10 @@ Supported browsers: **Chrome** (`.deb`), **Chromium** (`.deb`), and **Firefox** 
    sudo apt update && sudo apt install -y python3 curl unzip ffmpeg xdg-utils zenity
    ```
    *(Python 3.12 or newer is required.)*
-2. Download **MediaGrab-linux-x86_64-1.5.0.tar.gz** and **SHA256SUMS.txt** from the same [release](https://github.com/elo0008/MediaGrab/releases), verify the SHA-256, extract, and run `./install.sh` (no `sudo`):
+2. Download **MediaGrab-linux-x86_64-1.5.1.tar.gz** and **SHA256SUMS.txt** from the same [release](https://github.com/elo0008/MediaGrab/releases), verify the SHA-256, extract, and run `./install.sh` (no `sudo`):
    ```bash
-   tar -xzf MediaGrab-linux-x86_64-1.5.0.tar.gz
-   cd MediaGrab-linux-x86_64-1.5.0
+   tar -xzf MediaGrab-linux-x86_64-1.5.1.tar.gz
+   cd MediaGrab-linux-x86_64-1.5.1
    ./install.sh
    ```
    `install.sh` installs everything into `~/.local/share/mediagrab` (downloading pinned `yt-dlp` and `Deno` with SHA-256 checks) and registers native messaging for Chrome, Chromium, Firefox, and Firefox Snap. You can delete the extracted folder afterwards.

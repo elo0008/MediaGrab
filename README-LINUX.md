@@ -20,8 +20,8 @@ sudo apt update && sudo apt install -y python3 curl unzip ffmpeg xdg-utils zenit
 
 ## Install (no `sudo`)
 ```bash
-tar -xzf MediaGrab-linux-x86_64-1.5.0.tar.gz
-cd MediaGrab-linux-x86_64-1.5.0
+tar -xzf MediaGrab-linux-x86_64-1.5.1.tar.gz
+cd MediaGrab-linux-x86_64-1.5.1
 ./install.sh
 ```
 
